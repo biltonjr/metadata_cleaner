@@ -5,7 +5,7 @@
 Si encuentras una vulnerabilidad de seguridad, por favor:
 
 1. **NO** abras un issue público
-2. Envía email a: security@metadata-cleaner.org (o crea una GitHub Security Advisory)
+2. Envía email a: biltonjr@hotmail.com
 3. Incluye:
    - Descripción del problema
    - Pasos para reproducir
