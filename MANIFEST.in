@@ -1,0 +1,21 @@
+include README.md
+include LICENSE
+include requirements.txt
+include CHANGELOG.md
+include CONTRIBUTING.md
+include QUICKSTART.md
+include PROJECT_STRUCTURE.md
+include GITHUB_SETUP.md
+
+recursive-include metadata_cleaner *.py
+recursive-include examples *.py *.md
+recursive-include docs *.md
+
+exclude verificar_instalacion.py
+exclude test_rapido.py
+exclude no_metadata_original.py.bak
+
+global-exclude __pycache__
+global-exclude *.py[cod]
+global-exclude *.so
+global-exclude .DS_Store
