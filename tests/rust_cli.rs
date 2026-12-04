@@ -613,3 +613,34 @@ fn dry_run_lists_the_plan_without_creating_or_reading_anything() {
     let output = run(METACLEAN, work.path(), &["--inspect", "fotos/a.png", "-n"]);
     assert_eq!(output.status.code(), Some(2), "{output:?}");
 }
+
+#[test]
+fn json_prints_one_escaped_object_per_file_and_a_summary() {
+    let work = tempfile::tempdir().unwrap();
+    let input = work.path().join("fotos");
+    fs::create_dir_all(&input).unwrap();
+    fs::write(input.join("a\"b.png"), PNG).unwrap();
+    fs::write(input.join("roto.jpg"), b"no es una imagen").unwrap();
+
+    let output = run(METACLEAN, work.path(), &["fotos", "salida", "--json"]);
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    let lines: Vec<_> = stdout.lines().collect();
+    assert_eq!(
+        lines[0],
+        r#"{"source":"a\"b.png","destination":"clean001.png","status":"ok"}"#
+    );
+    assert!(lines[1].starts_with(
+        r#"{"source":"roto.jpg","destination":"clean002.jpg","status":"error","error":"#
+    ));
+    assert_eq!(lines[2], r#"{"processed":1,"failed":1,"dry_run":false}"#);
+    assert_eq!(lines.len(), 3);
+    // Per-file failures live in the JSON stream, not in stderr.
+    assert!(output.stderr.is_empty(), "{:?}", output.stderr);
+
+    let output = run(METACLEAN, work.path(), &["fotos", "otra", "--json", "-n"]);
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains(r#""status":"dry-run""#), "{stdout}");
+    assert!(stdout.ends_with("{\"processed\":2,\"failed\":0,\"dry_run\":true}\n"));
+    assert!(!work.path().join("otra").exists());
+}

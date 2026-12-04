@@ -28,6 +28,7 @@ Ejemplos de uso
   metaclean foto.jpg --lossless
   metaclean ./fotos ./limpias --recursive
   metaclean ./fotos ./limpias -r --dry-run
+  metaclean ./fotos ./limpias --json
   metaclean ./originales ./limpias --quality 85"
 )]
 struct Arguments {
@@ -65,6 +66,9 @@ struct Arguments {
     /// Muestra qué se procesaría y con qué nombre, sin leer imágenes ni escribir archivos.
     #[arg(short = 'n', long, conflicts_with = "inspect")]
     dry_run: bool,
+    /// Imprime un objeto JSON por línea para cada archivo y uno final con el resumen.
+    #[arg(long, conflicts_with = "inspect")]
+    json: bool,
     /// Muestra las categorías de metadatos de un archivo sin modificarlo.
     #[arg(long, conflicts_with_all = ["output", "in_place", "quality"])]
     inspect: bool,
@@ -86,24 +90,76 @@ struct Options {
 #[derive(Default)]
 struct Summary {
     dry_run: bool,
+    json: bool,
     processed: usize,
     failed: usize,
 }
 
 impl Summary {
     fn record(&mut self, source: &Path, destination: &Path, result: Result<(), String>) {
-        match result {
-            Ok(()) => {
-                let note = if self.dry_run { " (simulación)" } else { "" };
-                println!("{} → {}{note}", source.display(), destination.display());
-                self.processed += 1;
+        let ok = result.is_ok();
+        if self.json {
+            let status = match (&result, self.dry_run) {
+                (Ok(()), false) => "ok",
+                (Ok(()), true) => "dry-run",
+                (Err(_), _) => "error",
+            };
+            let mut line = format!(
+                "{{\"source\":{},\"destination\":{},\"status\":\"{status}\"",
+                json_string(&source.to_string_lossy()),
+                json_string(&destination.to_string_lossy()),
+            );
+            if let Err(error) = &result {
+                line.push_str(&format!(",\"error\":{}", json_string(error)));
             }
-            Err(error) => {
-                eprintln!("Error en '{}': {error}", source.display());
-                self.failed += 1;
+            println!("{line}}}");
+        } else {
+            match &result {
+                Ok(()) => {
+                    let note = if self.dry_run { " (simulación)" } else { "" };
+                    println!("{} → {}{note}", source.display(), destination.display());
+                }
+                Err(error) => eprintln!("Error en '{}': {error}", source.display()),
             }
         }
+        if ok {
+            self.processed += 1;
+        } else {
+            self.failed += 1;
+        }
     }
+
+    fn print_totals(&self) {
+        if self.json {
+            println!(
+                "{{\"processed\":{},\"failed\":{},\"dry_run\":{}}}",
+                self.processed, self.failed, self.dry_run
+            );
+            return;
+        }
+        if self.dry_run {
+            println!("Simulación: no se escribió ningún archivo");
+        }
+        println!("Procesados: {} | Errores: {}", self.processed, self.failed);
+    }
+}
+
+fn json_string(text: &str) -> String {
+    let mut quoted = String::with_capacity(text.len() + 2);
+    quoted.push('"');
+    for character in text.chars() {
+        match character {
+            '"' => quoted.push_str("\\\""),
+            '\\' => quoted.push_str("\\\\"),
+            '\n' => quoted.push_str("\\n"),
+            '\r' => quoted.push_str("\\r"),
+            '\t' => quoted.push_str("\\t"),
+            control if control < ' ' => quoted.push_str(&format!("\\u{:04x}", control as u32)),
+            other => quoted.push(other),
+        }
+    }
+    quoted.push('"');
+    quoted
 }
 
 pub fn run() -> ExitCode {
@@ -119,19 +175,14 @@ pub fn run() -> ExitCode {
     }
     let mut summary = Summary {
         dry_run: arguments.dry_run,
+        json: arguments.json,
         ..Summary::default()
     };
     let result = process_input(&arguments, &mut summary);
     if let Err(error) = &result {
         eprintln!("Error: {error}");
     }
-    if arguments.dry_run {
-        println!("Simulación: no se escribió ningún archivo");
-    }
-    println!(
-        "Procesados: {} | Errores: {}",
-        summary.processed, summary.failed
-    );
+    summary.print_totals();
 
     if result.is_ok() && summary.failed == 0 {
         ExitCode::SUCCESS
