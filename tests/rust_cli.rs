@@ -5,12 +5,14 @@ use std::{
 };
 
 use img_parts::{ImageEXIF, jpeg::Jpeg, png::Png};
+use metadata_cleaner::{Format, clean_image};
 
 const METACLEAN: &str = env!("CARGO_BIN_EXE_metaclean");
 const ALIAS: &str = env!("CARGO_BIN_EXE_metadata-cleaner");
 const PNG: &[u8] = include_bytes!("fixtures/rust/02-paleta-alfa.png");
 const JPEG: &[u8] = include_bytes!("fixtures/rust/01-orientacion-gps.jpg");
 const APNG: &[u8] = include_bytes!("fixtures/rust/03-animado.png");
+const WEBP: &[u8] = include_bytes!("fixtures/rust/06-estatico.webp");
 
 fn run(program: &str, directory: &Path, args: &[&str]) -> Output {
     Command::new(program)
@@ -377,4 +379,91 @@ fn inspect_handles_animated_inputs_and_rejects_invalid_combinations() {
         assert_eq!(result.status.code(), Some(2), "{result:?}");
     }
     assert_eq!(names(work.path()), ["animada.png", "truncada.jpg"]);
+}
+
+#[test]
+fn individual_quality_reaches_jpeg_and_webp_including_in_place() {
+    let work = tempfile::tempdir().unwrap();
+    for (extension, source, format) in [("jpg", JPEG, Format::Jpeg), ("webp", WEBP, Format::WebP)] {
+        let name = format!("foto.{extension}");
+        let default_copy = format!("foto-limpia.{extension}");
+        let low_copy = format!("baja.{extension}");
+        let original = work.path().join(&name);
+        fs::write(&original, source).unwrap();
+
+        let default = run(METACLEAN, work.path(), &[&name]);
+        assert_summary(&default, 0, 1, 0);
+        let default_bytes = fs::read(work.path().join(default_copy)).unwrap();
+        assert_eq!(default_bytes, clean_image(source, format, 95).unwrap());
+
+        let low = run(ALIAS, work.path(), &[&name, &low_copy, "-q", "25"]);
+        assert_summary(&low, 0, 1, 0);
+        let low_bytes = fs::read(work.path().join(low_copy)).unwrap();
+        assert_eq!(low_bytes, clean_image(source, format, 25).unwrap());
+        assert_ne!(low_bytes, default_bytes);
+        assert_eq!(fs::read(&original).unwrap(), source);
+
+        let in_place = run(METACLEAN, work.path(), &[&name, "-i", "--quality=25"]);
+        assert_summary(&in_place, 0, 1, 0);
+        assert_eq!(fs::read(original).unwrap(), low_bytes);
+    }
+}
+
+#[test]
+fn batch_quality_flag_matches_the_legacy_position() {
+    let work = tempfile::tempdir().unwrap();
+    let input = work.path().join("originales");
+    fs::create_dir(&input).unwrap();
+    fs::write(input.join("a.jpg"), JPEG).unwrap();
+    fs::write(input.join("b.png"), PNG).unwrap();
+
+    let flag = run(
+        METACLEAN,
+        work.path(),
+        &["originales", "flag", "--quality", "40"],
+    );
+    assert_summary(&flag, 0, 2, 0);
+    let positional = run(
+        ALIAS,
+        work.path(),
+        &["originales", "posicional", "clean", "40"],
+    );
+    assert_summary(&positional, 0, 2, 0);
+
+    for (name, source, format, expected_quality) in [
+        ("clean001.jpg", JPEG, Format::Jpeg, 40),
+        ("clean002.png", PNG, Format::Png, 95),
+    ] {
+        let bytes = fs::read(work.path().join("flag").join(name)).unwrap();
+        assert_eq!(
+            bytes,
+            fs::read(work.path().join("posicional").join(name)).unwrap()
+        );
+        assert_eq!(
+            bytes,
+            clean_image(source, format, expected_quality).unwrap()
+        );
+    }
+}
+
+#[test]
+fn invalid_or_conflicting_quality_does_not_write() {
+    let work = tempfile::tempdir().unwrap();
+    fs::create_dir(work.path().join("originales")).unwrap();
+    fs::write(work.path().join("foto.jpg"), JPEG).unwrap();
+
+    for args in [
+        &["foto.jpg", "-q", "0"][..],
+        &["foto.jpg", "--quality", "101"],
+        &["foto.jpg", "--quality", "alta"],
+        &["foto.jpg", "--quality"],
+        &["originales", "limpias", "foto", "90", "-q", "75"],
+        &["--inspect", "foto.jpg", "-q", "85"],
+    ] {
+        let result = run(METACLEAN, work.path(), args);
+        assert_eq!(result.status.code(), Some(2), "{result:?}");
+        assert!(!result.stderr.is_empty());
+    }
+    assert_eq!(fs::read(work.path().join("foto.jpg")).unwrap(), JPEG);
+    assert_eq!(names(work.path()), ["foto.jpg", "originales"]);
 }
