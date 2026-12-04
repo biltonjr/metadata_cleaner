@@ -140,6 +140,9 @@ examples/originales/
 *.jpeg
 *.png
 *.webp
+!tests/fixtures/rust/*.jpg
+!tests/fixtures/rust/*.png
+!tests/fixtures/rust/*.webp
 test_images/
 
 # Internal documentation

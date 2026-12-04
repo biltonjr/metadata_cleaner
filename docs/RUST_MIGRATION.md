@@ -25,3 +25,5 @@ metadata-cleaner --help
 - Código `0` para ayuda o lote sin errores. Una carpeta sin imágenes admitidas muestra un resumen de cero archivos.
 - Código `1` si falla alguna imagen o hay un error de acceso a la entrada o salida. El resumen indica cuántas imágenes se procesaron y cuántas fallaron.
 - Código `2` para argumentos inválidos. El CLI explica qué argumento debe corregirse.
+
+Los [casos de prueba](../tests/fixtures/rust/README.md) concretan las comprobaciones de metadatos, imagen y comportamiento por lotes.
