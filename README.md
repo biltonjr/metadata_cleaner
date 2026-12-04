@@ -27,6 +27,7 @@ El alias `metadata-cleaner` acepta los mismos argumentos.
 ```bash
 ./target/release/metaclean foto.jpg
 ./target/release/metaclean foto.jpg salida.jpg
+./target/release/metaclean foto.jpg -q 85
 ./target/release/metaclean foto.jpg -i
 ```
 
@@ -38,14 +39,19 @@ Las copias conservan los archivos existentes en el destino. Para reemplazar un a
 
 ```bash
 ./target/release/metaclean ./originales ./limpias
+./target/release/metaclean ./originales ./limpias --quality 85
 ./target/release/metaclean ./originales ./limpias foto 90
 ```
 
 Las carpetas deben ser distintas. El CLI procesa los archivos directamente en la entrada y numera las copias por nombre, como `clean001.jpg`. El prefijo predeterminado es `clean`.
 
-La calidad predeterminada es `95` para JPEG y WebP. En lotes puedes ajustarla entre `1` y `100`. PNG se codifica sin pérdida.
-
 El lote continúa si una imagen falla. Los archivos animados se omiten y cuentan como errores. El código de salida es `0` para una ejecución sin errores, `1` si falla algún archivo o el acceso a una ruta y `2` para argumentos inválidos.
+
+## Calidad
+
+`-q` y `--quality` aceptan un entero de `1` a `100` para JPEG y WebP, tanto en archivos individuales como en lotes. El valor predeterminado es `95`. JPEG y WebP usan compresión con pérdida incluso a `100`. PNG usa compresión sin pérdida.
+
+Por compatibilidad, un lote también puede indicar la calidad como cuarto argumento posicional. Usa una sola forma de indicar la calidad en cada llamada.
 
 ## Pruebas
 
