@@ -85,7 +85,18 @@ A diferencia de otras herramientas que solo eliminan tags específicos, Metadata
 
 ## 🚀 Instalación
 
-### Instalar el comando
+### Probar el CLI en Rust
+
+Desde la raíz del repositorio puedes compilar y ejecutar `metaclean` con Cargo.
+
+```bash
+cargo run --locked -- --help
+cargo run --locked -- ./fotos_originales ./fotos_limpias
+```
+
+El alias `metadata-cleaner` de Rust acepta los mismos argumentos. El CLI conserva las salidas que ya existen y reporta cada conflicto en el resumen del lote. Consulta el [contrato de migración](docs/RUST_MIGRATION.md) para ver los códigos de salida.
+
+### Instalar el CLI de Python
 
 Con [uv](https://docs.astral.sh/uv/getting-started/installation/) instalado, ejecuta desde la raíz del repositorio:
 

@@ -3,11 +3,12 @@
 ## Interfaz
 
 ```text
-metadata-cleaner <carpeta_entrada> <carpeta_salida> [prefijo] [calidad]
-metadata-cleaner --help
+metaclean <carpeta_entrada> <carpeta_salida> [prefijo] [calidad]
+metaclean --help
 ```
 
-- El prefijo predeterminado es `clean` y forma parte del nombre del archivo. La calidad predeterminada es `95`. Se aceptan enteros de `1` a `100`. La calidad afecta a JPEG y WebP. PNG se escribe sin pérdida.
+- `metadata-cleaner` es un alias que acepta los mismos argumentos posicionales.
+- El prefijo predeterminado es `clean` y forma parte del nombre del archivo. Se rechazan los separadores de ruta en el prefijo. La calidad predeterminada es `95`. Se aceptan enteros de `1` a `100`. La calidad afecta a JPEG y WebP. PNG se escribe sin pérdida.
 - Se procesan archivos directamente dentro de la carpeta de entrada, sin recorrer subcarpetas. Se reconocen `.jpg`, `.jpeg`, `.png` y `.webp` sin distinguir mayúsculas. Se conserva el formato.
 - Se ordenan los candidatos por nombre y se numeran desde uno con un mínimo de tres dígitos. Se conserva la extensión en minúsculas. Si `a.jpg` falla y `b.PNG` se procesa, la salida de `b.PNG` es `clean002.png`.
 - Las rutas relativas se resuelven desde el directorio de trabajo. La carpeta de salida se crea si hace falta. Se rechaza usar la misma carpeta para entrada y salida.
