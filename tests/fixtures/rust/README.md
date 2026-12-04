@@ -1,4 +1,4 @@
-# Imágenes de prueba para la migración a Rust
+# Imágenes de prueba de metaclean
 
 Todos los archivos fueron generados con datos sintéticos.
 
