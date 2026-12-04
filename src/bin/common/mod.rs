@@ -15,6 +15,7 @@ const DEFAULT_QUALITY: u8 = 95;
 #[derive(Parser)]
 #[command(
     name = "metaclean",
+    version,
     about = "Limpia metadatos de imágenes JPEG, PNG y WebP"
 )]
 struct Arguments {

@@ -79,6 +79,24 @@ fn alias_accepts_legacy_arguments_and_relative_paths() {
 }
 
 #[test]
+fn version_flags_show_the_cargo_package_version() {
+    let work = tempfile::tempdir().unwrap();
+    for program in [METACLEAN, ALIAS] {
+        for flag in ["--version", "-V"] {
+            let output = run(program, work.path(), &[flag]);
+            assert!(output.status.success(), "{output:?}");
+            assert!(output.stderr.is_empty(), "{output:?}");
+            let version = String::from_utf8(output.stdout).unwrap();
+            assert_eq!(
+                version.split_whitespace().last(),
+                Some(env!("CARGO_PKG_VERSION"))
+            );
+        }
+    }
+    assert!(names(work.path()).is_empty());
+}
+
+#[test]
 fn help_and_argument_errors_have_distinct_exit_codes() {
     let work = tempfile::tempdir().unwrap();
     for (program, name) in [(METACLEAN, "metaclean"), (ALIAS, "metadata-cleaner")] {
