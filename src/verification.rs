@@ -2,6 +2,7 @@ use img_parts::{
     Bytes,
     jpeg::{Jpeg, JpegSegment, markers},
     png::Png,
+    webp::WebP,
 };
 
 use crate::{CleanError, Format};
@@ -16,11 +17,23 @@ pub(crate) fn verify(
     let valid = match format {
         Format::Jpeg => verify_jpeg(&output, dimensions)?,
         Format::Png => verify_png(&output, dimensions)?,
+        Format::WebP => verify_webp(&output, dimensions)?,
     };
     if !valid {
         return Err(CleanError::UnexpectedOutput);
     }
     Ok(output.into())
+}
+
+fn verify_webp(output: &Bytes, dimensions: (u32, u32)) -> img_parts::Result<bool> {
+    let webp = WebP::from_bytes(output.clone())?;
+    Ok(webp.dimensions() == Some(dimensions)
+        && usize::try_from(webp.len()) == Ok(output.len())
+        && webp
+            .chunks()
+            .iter()
+            .all(|chunk| matches!(&chunk.id(), b"VP8 " | b"VP8L" | b"VP8X" | b"ALPH"))
+        && (webp.has_chunk(*b"VP8 ") || webp.has_chunk(*b"VP8L")))
 }
 
 fn verify_jpeg(output: &Bytes, dimensions: (u32, u32)) -> img_parts::Result<bool> {

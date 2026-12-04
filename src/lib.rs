@@ -6,7 +6,7 @@ use std::io::Cursor;
 
 use image::{
     DynamicImage, ImageDecoder, ImageEncoder, Limits,
-    codecs::{jpeg, png},
+    codecs::{jpeg, png, webp},
 };
 use thiserror::Error;
 
@@ -15,6 +15,7 @@ use thiserror::Error;
 pub enum Format {
     Jpeg,
     Png,
+    WebP,
 }
 
 #[derive(Debug, Error)]
@@ -25,6 +26,8 @@ pub enum CleanError {
     UnsupportedAnimation,
     #[error("No se pudo procesar la imagen: {0}")]
     Image(#[from] image::ImageError),
+    #[error("No se pudo codificar la imagen WebP: {0}")]
+    WebPEncoding(#[from] webp_lossy::EncodeError),
     #[error("No se pudo verificar el archivo generado: {0}")]
     InvalidOutput(#[from] img_parts::Error),
     #[error("El archivo generado contiene datos inesperados o sus dimensiones no coinciden")]
@@ -49,6 +52,13 @@ pub fn clean_image(input: &[u8], format: Format, quality: u8) -> Result<Vec<u8>,
             }
             decode_still(decoder)?
         }
+        Format::WebP => {
+            let decoder = webp::WebPDecoder::new(input)?;
+            if decoder.has_animation() {
+                return Err(CleanError::UnsupportedAnimation);
+            }
+            decode_still(decoder)?
+        }
     };
 
     let (width, height) = (image.width(), image.height());
@@ -64,6 +74,14 @@ pub fn clean_image(input: &[u8], format: Format, quality: u8) -> Result<Vec<u8>,
                 height,
                 image.color().into(),
             )?;
+        }
+        Format::WebP => {
+            let encoder = webp_lossy::Encoder::new(webp_lossy::Config::new(f32::from(quality)));
+            output = if image.color().has_alpha() {
+                encoder.encode_rgba(width, height, image.as_bytes())?
+            } else {
+                encoder.encode_rgb(width, height, image.as_bytes())?
+            };
         }
     }
 
