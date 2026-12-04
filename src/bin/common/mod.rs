@@ -6,9 +6,11 @@ use std::{
     process::ExitCode,
 };
 
-use clap::Parser;
+use clap::{CommandFactory, Parser, error::ErrorKind};
 use metadata_cleaner::{Format, clean_image};
 use tempfile::NamedTempFile;
+
+const DEFAULT_QUALITY: u8 = 95;
 
 #[derive(Parser)]
 #[command(
@@ -16,18 +18,21 @@ use tempfile::NamedTempFile;
     about = "Limpia metadatos de imágenes JPEG, PNG y WebP"
 )]
 struct Arguments {
-    /// Carpeta con las imágenes originales.
-    #[arg(value_name = "CARPETA_ENTRADA")]
+    /// Imagen o carpeta con las imágenes originales.
+    #[arg(value_name = "ENTRADA")]
     input: PathBuf,
-    /// Carpeta para las copias limpias.
-    #[arg(value_name = "CARPETA_SALIDA")]
-    output: PathBuf,
-    /// Prefijo de los nombres de salida.
-    #[arg(value_name = "PREFIJO", default_value = "clean", value_parser = parse_prefix)]
-    prefix: String,
-    /// Calidad de JPEG y WebP, de 1 a 100.
-    #[arg(value_name = "CALIDAD", default_value_t = 95, value_parser = clap::value_parser!(u8).range(1..=100))]
-    quality: u8,
+    /// Archivo o carpeta de salida. Para un archivo se añade -limpia si se omite.
+    #[arg(value_name = "SALIDA")]
+    output: Option<PathBuf>,
+    /// Prefijo de las copias por lote. Predeterminado: clean.
+    #[arg(value_name = "PREFIJO", value_parser = parse_prefix)]
+    prefix: Option<String>,
+    /// Calidad de JPEG y WebP en lotes, de 1 a 100. Predeterminada: 95.
+    #[arg(value_name = "CALIDAD", value_parser = clap::value_parser!(u8).range(1..=100))]
+    quality: Option<u8>,
+    /// Reemplaza un archivo individual después de verificar la copia temporal.
+    #[arg(short = 'i', long, conflicts_with = "output")]
+    in_place: bool,
 }
 
 struct Candidate {
@@ -42,11 +47,26 @@ struct Summary {
     failed: usize,
 }
 
+impl Summary {
+    fn record(&mut self, source: &Path, destination: &Path, result: Result<(), String>) {
+        match result {
+            Ok(()) => {
+                println!("{} → {}", source.display(), destination.display());
+                self.processed += 1;
+            }
+            Err(error) => {
+                eprintln!("Error en '{}': {error}", source.display());
+                self.failed += 1;
+            }
+        }
+    }
+}
+
 pub fn run() -> ExitCode {
     let arguments = Arguments::parse();
     let mut summary = Summary::default();
-    let batch = process_batch(&arguments, &mut summary);
-    if let Err(error) = &batch {
+    let result = process_input(&arguments, &mut summary);
+    if let Err(error) = &result {
         eprintln!("Error: {error}");
     }
     println!(
@@ -54,7 +74,7 @@ pub fn run() -> ExitCode {
         summary.processed, summary.failed
     );
 
-    if batch.is_ok() && summary.failed == 0 {
+    if result.is_ok() && summary.failed == 0 {
         ExitCode::SUCCESS
     } else {
         ExitCode::FAILURE
@@ -68,29 +88,108 @@ fn parse_prefix(prefix: &str) -> Result<String, &'static str> {
     Ok(prefix.to_owned())
 }
 
-fn process_batch(arguments: &Arguments, summary: &mut Summary) -> Result<(), String> {
-    let input = fs::canonicalize(&arguments.input).map_err(|error| {
+fn argument_error(message: &str) -> ! {
+    Arguments::command()
+        .error(ErrorKind::InvalidValue, message)
+        .exit()
+}
+
+fn process_input(arguments: &Arguments, summary: &mut Summary) -> Result<(), String> {
+    let input = &arguments.input;
+    let metadata = fs::metadata(input)
+        .map_err(|error| format!("No se pudo acceder a '{}': {error}", input.display()))?;
+
+    if metadata.is_dir() {
+        if arguments.in_place {
+            argument_error("--in-place solo admite un archivo individual");
+        }
+        let Some(output) = arguments.output.as_deref() else {
+            argument_error("Indica una carpeta de salida para procesar un lote");
+        };
+        process_batch(
+            input,
+            output,
+            arguments.prefix.as_deref().unwrap_or("clean"),
+            arguments.quality.unwrap_or(DEFAULT_QUALITY),
+            summary,
+        )
+    } else if metadata.is_file() {
+        if arguments.prefix.is_some() {
+            argument_error("PREFIJO y CALIDAD posicionales solo se usan con carpetas");
+        }
+        process_single(arguments, summary);
+        Ok(())
+    } else {
+        Err(format!(
+            "'{}' debe ser un archivo o una carpeta",
+            input.display()
+        ))
+    }
+}
+
+fn process_single(arguments: &Arguments, summary: &mut Summary) {
+    let input = &arguments.input;
+    let Some((_, format)) = supported_extension(input) else {
+        summary.record(
+            input,
+            input,
+            Err("La entrada debe tener una extensión JPG, JPEG, PNG o WebP".into()),
+        );
+        return;
+    };
+    let destination = if arguments.in_place {
+        input.clone()
+    } else if let Some(output) = &arguments.output {
+        if output.extension().is_some()
+            && !supported_extension(output).is_some_and(|(_, kind)| kind == format)
+        {
+            argument_error("La extensión de SALIDA debe corresponder al formato de ENTRADA");
+        }
+        output.clone()
+    } else {
+        let mut name = input.file_stem().unwrap_or_default().to_os_string();
+        name.push("-limpia.");
+        name.push(input.extension().unwrap_or_default());
+        input.with_file_name(name)
+    };
+    summary.record(
+        input,
+        &destination,
+        process_image(
+            input,
+            &destination,
+            format,
+            DEFAULT_QUALITY,
+            arguments.in_place,
+        ),
+    );
+}
+
+fn process_batch(
+    input: &Path,
+    output: &Path,
+    prefix: &str,
+    quality: u8,
+    summary: &mut Summary,
+) -> Result<(), String> {
+    let input = fs::canonicalize(input).map_err(|error| {
         format!(
             "No se pudo acceder a la carpeta '{}': {error}",
-            arguments.input.display()
+            input.display()
         )
     })?;
-    let candidates = list_candidates(&input).map_err(|error| {
-        format!(
-            "No se pudo leer la carpeta '{}': {error}",
-            arguments.input.display()
-        )
-    })?;
-    fs::create_dir_all(&arguments.output).map_err(|error| {
+    let candidates = list_candidates(&input)
+        .map_err(|error| format!("No se pudo leer la carpeta '{}': {error}", input.display()))?;
+    fs::create_dir_all(output).map_err(|error| {
         format!(
             "No se pudo crear la carpeta '{}': {error}",
-            arguments.output.display()
+            output.display()
         )
     })?;
-    let output = fs::canonicalize(&arguments.output).map_err(|error| {
+    let output = fs::canonicalize(output).map_err(|error| {
         format!(
             "No se pudo acceder a la carpeta '{}': {error}",
-            arguments.output.display()
+            output.display()
         )
     })?;
     if input == output {
@@ -99,20 +198,32 @@ fn process_batch(arguments: &Arguments, summary: &mut Summary) -> Result<(), Str
 
     for (position, candidate) in candidates.into_iter().enumerate() {
         let number = position + 1;
-        let name = format!("{}{number:03}.{}", arguments.prefix, candidate.extension);
+        let name = format!("{prefix}{number:03}.{}", candidate.extension);
         let source = input.join(&candidate.name);
-        match process_image(&source, &output, &name, candidate.format, arguments.quality) {
-            Ok(()) => {
-                println!("{} → {name}", candidate.name.to_string_lossy());
-                summary.processed += 1;
-            }
-            Err(error) => {
-                eprintln!("Error en '{}': {error}", candidate.name.to_string_lossy());
-                summary.failed += 1;
-            }
-        }
+        summary.record(
+            Path::new(&candidate.name),
+            Path::new(&name),
+            process_image(
+                &source,
+                &output.join(&name),
+                candidate.format,
+                quality,
+                false,
+            ),
+        );
     }
     Ok(())
+}
+
+fn supported_extension(path: &Path) -> Option<(String, Format)> {
+    let extension = path.extension()?.to_str()?.to_ascii_lowercase();
+    let format = match extension.as_str() {
+        "jpg" | "jpeg" => Format::Jpeg,
+        "png" => Format::Png,
+        "webp" => Format::WebP,
+        _ => return None,
+    };
+    Some((extension, format))
 }
 
 fn list_candidates(input: &Path) -> io::Result<Vec<Candidate>> {
@@ -120,18 +231,8 @@ fn list_candidates(input: &Path) -> io::Result<Vec<Candidate>> {
     for entry in fs::read_dir(input)? {
         let entry = entry?;
         let name = entry.file_name();
-        let Some(extension) = Path::new(&name)
-            .extension()
-            .and_then(|extension| extension.to_str())
-            .map(str::to_ascii_lowercase)
-        else {
+        let Some((extension, format)) = supported_extension(Path::new(&name)) else {
             continue;
-        };
-        let format = match extension.as_str() {
-            "jpg" | "jpeg" => Format::Jpeg,
-            "png" => Format::Png,
-            "webp" => Format::WebP,
-            _ => continue,
         };
         let kind = entry.file_type()?;
         if kind.is_file()
@@ -150,29 +251,85 @@ fn list_candidates(input: &Path) -> io::Result<Vec<Candidate>> {
 
 fn process_image(
     source: &Path,
-    output: &Path,
-    name: &str,
+    destination: &Path,
     format: Format,
     quality: u8,
+    in_place: bool,
 ) -> Result<(), String> {
+    let original_metadata = if in_place {
+        let metadata = fs::symlink_metadata(source)
+            .map_err(|error| format!("No se pudo revisar el archivo original: {error}"))?;
+        if !metadata.is_file() {
+            return Err("--in-place requiere un archivo regular, sin enlaces simbólicos".into());
+        }
+        Some(metadata)
+    } else {
+        None
+    };
     let original =
         fs::read(source).map_err(|error| format!("No se pudo leer el archivo: {error}"))?;
     let clean = clean_image(&original, format, quality).map_err(|error| error.to_string())?;
 
+    let output = destination
+        .parent()
+        .filter(|path| !path.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let name = destination
+        .file_name()
+        .unwrap_or(destination.as_os_str())
+        .to_string_lossy();
     let mut pending = NamedTempFile::new_in(output)
         .map_err(|error| format!("No se pudo crear el archivo temporal: {error}"))?;
     pending
         .write_all(&clean)
         .and_then(|()| pending.as_file().sync_all())
         .map_err(|error| format!("No se pudo escribir '{name}': {error}"))?;
-    pending
-        .persist_noclobber(output.join(name))
-        .map_err(|error| {
-            if error.error.kind() == io::ErrorKind::AlreadyExists {
-                format!("Ya existe '{name}' en la carpeta de salida")
-            } else {
-                format!("No se pudo guardar '{name}': {}", error.error)
-            }
-        })?;
+
+    if let Some(original_metadata) = original_metadata {
+        pending
+            .as_file()
+            .set_permissions(original_metadata.permissions())
+            .map_err(|error| {
+                format!("No se pudieron conservar los permisos de '{name}': {error}")
+            })?;
+        let current = fs::symlink_metadata(source)
+            .map_err(|error| format!("No se pudo volver a revisar el original: {error}"))?;
+        if !same_snapshot(&original_metadata, &current) {
+            return Err("El archivo original cambió durante la limpieza".into());
+        }
+        pending.persist(destination)
+    } else {
+        pending.persist_noclobber(destination)
+    }
+    .map_err(|error| {
+        if error.error.kind() == io::ErrorKind::AlreadyExists {
+            format!("Ya existe '{name}' en la carpeta de salida")
+        } else {
+            format!("No se pudo guardar '{name}': {}", error.error)
+        }
+    })?;
     Ok(())
+}
+
+fn same_snapshot(original: &fs::Metadata, current: &fs::Metadata) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if (
+            original.dev(),
+            original.ino(),
+            original.ctime(),
+            original.ctime_nsec(),
+        ) != (
+            current.dev(),
+            current.ino(),
+            current.ctime(),
+            current.ctime_nsec(),
+        ) {
+            return false;
+        }
+    }
+    current.is_file()
+        && original.len() == current.len()
+        && original.modified().ok() == current.modified().ok()
 }
