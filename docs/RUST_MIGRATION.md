@@ -29,3 +29,5 @@ metaclean --help
 - Código `2` para argumentos inválidos. El CLI explica qué argumento debe corregirse.
 
 Los [casos de prueba](../tests/fixtures/rust/README.md) concretan las comprobaciones de metadatos, imagen y comportamiento por lotes.
+
+La [comparación de los CLI](RUST_BENCHMARK.md) recoge las mediciones de tiempo, memoria y tamaño, junto con el resultado del lote de referencia.
