@@ -13,6 +13,15 @@ cargo build --release --locked
 
 El alias `metadata-cleaner` acepta los mismos argumentos.
 
+## Inspeccionar metadatos
+
+```bash
+./target/release/metaclean --inspect foto.jpg
+./target/release/metaclean --inspect foto-limpia.jpg
+```
+
+`--inspect` lee el contenedor de una imagen sin modificar el archivo. Indica la presencia de EXIF, GPS dentro de EXIF, IPTC/Photoshop, XMP, perfiles ICC, comentarios y texto PNG. El informe muestra categorías, sin imprimir coordenadas ni otros valores. Si el bloque EXIF es ilegible, el resultado para GPS aparece como indeterminado.
+
 ## Limpiar un archivo
 
 ```bash
