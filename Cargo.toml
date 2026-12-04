@@ -8,5 +8,6 @@ license = "MIT"
 [dependencies]
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 img-parts = "0.4.2"
+moxcms = "0.8.1"
 thiserror = "2"
 webp-lossy = { version = "0.2.0", features = ["vp8l"] }

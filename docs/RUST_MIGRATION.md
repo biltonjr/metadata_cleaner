@@ -17,6 +17,7 @@ metadata-cleaner --help
 - Aplicar la orientación EXIF a los píxeles antes de retirar el EXIF. Las dimensiones y la posición del contenido deben coincidir con la orientación visible de la entrada.
 - Conservar los colores y la transparencia de los PNG indexados. En las pruebas PNG se comparan los píxeles decodificados como RGBA. Para JPEG y WebP con pérdida se comprueban dimensiones, orientación y apariencia con tolerancia a la compresión. El canal alfa de WebP se conserva.
 - Eliminar EXIF y GPS, IPTC, XMP, perfiles ICC de origen, comentarios y texto incrustado en los formatos que los admiten. La verificación admite los datos estructurales del formato, como la paleta y la transparencia del PNG.
+- Convertir los perfiles ICC RGB o de escala de grises a sRGB antes de retirarlos. Si el perfil es incompatible con los píxeles decodificados o falla la conversión, se reporta un error. Los PNG sin ICC conservan las indicaciones de color de `gAMA`, `cHRM`, `sRGB` y `cICP`.
 - En la primera versión, un PNG animado o WebP animado se reporta como formato sin soporte de animación y se omite. El lote continúa con los demás archivos.
 
 ## Archivos de salida y resultado del lote

@@ -1,5 +1,6 @@
 //! Clean a single image without reading or writing files.
 
+mod color;
 mod verification;
 
 use std::io::Cursor;
@@ -28,6 +29,8 @@ pub enum CleanError {
     Image(#[from] image::ImageError),
     #[error("No se pudo codificar la imagen WebP: {0}")]
     WebPEncoding(#[from] webp_lossy::EncodeError),
+    #[error("No se pudo convertir el perfil de color a sRGB: {0}")]
+    ColorProfile(#[from] moxcms::CmsError),
     #[error("No se pudo verificar el archivo generado: {0}")]
     InvalidOutput(#[from] img_parts::Error),
     #[error("El archivo generado contiene datos inesperados o sus dimensiones no coinciden")]
@@ -42,18 +45,18 @@ pub fn clean_image(input: &[u8], format: Format, quality: u8) -> Result<Vec<u8>,
         return Err(CleanError::InvalidQuality);
     }
 
-    let input = Cursor::new(input);
-    let image = match format {
-        Format::Jpeg => decode_still(jpeg::JpegDecoder::new(input)?)?,
+    let reader = Cursor::new(input);
+    let (image, converted_profile) = match format {
+        Format::Jpeg => decode_still(jpeg::JpegDecoder::new(reader)?)?,
         Format::Png => {
-            let decoder = png::PngDecoder::with_limits(input, Limits::default())?;
+            let decoder = png::PngDecoder::with_limits(reader, Limits::default())?;
             if decoder.is_apng()? {
                 return Err(CleanError::UnsupportedAnimation);
             }
             decode_still(decoder)?
         }
         Format::WebP => {
-            let decoder = webp::WebPDecoder::new(input)?;
+            let decoder = webp::WebPDecoder::new(reader)?;
             if decoder.has_animation() {
                 return Err(CleanError::UnsupportedAnimation);
             }
@@ -74,6 +77,9 @@ pub fn clean_image(input: &[u8], format: Format, quality: u8) -> Result<Vec<u8>,
                 height,
                 image.color().into(),
             )?;
+            if !converted_profile {
+                color::copy_png_color_chunks(input, &mut output);
+            }
         }
         Format::WebP => {
             let encoder = webp_lossy::Encoder::new(webp_lossy::Config::new(f32::from(quality)));
@@ -88,10 +94,14 @@ pub fn clean_image(input: &[u8], format: Format, quality: u8) -> Result<Vec<u8>,
     verification::verify(output, format, (width, height))
 }
 
-fn decode_still(mut decoder: impl ImageDecoder) -> Result<DynamicImage, CleanError> {
+fn decode_still(mut decoder: impl ImageDecoder) -> Result<(DynamicImage, bool), CleanError> {
     Limits::default().reserve(decoder.total_bytes())?;
     let orientation = decoder.orientation()?;
+    let profile = decoder.icc_profile()?;
     let mut image = DynamicImage::from_decoder(decoder)?;
+    if let Some(profile) = &profile {
+        image = color::to_srgb(image, profile)?;
+    }
     image.apply_orientation(orientation);
-    Ok(image)
+    Ok((image, profile.is_some()))
 }

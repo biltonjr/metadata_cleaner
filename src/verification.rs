@@ -5,7 +5,7 @@ use img_parts::{
     webp::WebP,
 };
 
-use crate::{CleanError, Format};
+use crate::{CleanError, Format, color::is_png_color_chunk};
 
 /// Check the container and the allowed encoding data without decoding the pixels again.
 pub(crate) fn verify(
@@ -80,6 +80,6 @@ fn verify_png(output: &Bytes, dimensions: (u32, u32)) -> img_parts::Result<bool>
             matches!(
                 &chunk.kind(),
                 b"IHDR" | b"PLTE" | b"tRNS" | b"IDAT" | b"IEND"
-            )
+            ) || is_png_color_chunk(&chunk.kind(), chunk.contents().len())
         }))
 }

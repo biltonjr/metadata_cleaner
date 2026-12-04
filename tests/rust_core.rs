@@ -1,5 +1,9 @@
-use image::{ImageFormat, Rgba};
-use img_parts::{jpeg::Jpeg, png::Png, webp::WebP};
+use image::{DynamicImage, ImageEncoder, ImageFormat, LumaA, Rgba, codecs::png::PngEncoder};
+use img_parts::{
+    jpeg::Jpeg,
+    png::{Png, PngChunk},
+    webp::WebP,
+};
 use metadata_cleaner::{CleanError, Format, clean_image};
 
 const JPEG: &[u8] = include_bytes!("fixtures/rust/01-orientacion-gps.jpg");
@@ -58,6 +62,80 @@ fn png_preserves_indexed_colors_and_alpha_without_text() {
     for kind in [*b"tEXt", *b"iTXt", *b"zTXt", *b"iCCP", *b"eXIf"] {
         assert!(png.chunk_by_type(kind).is_none(), "{kind:?}");
     }
+}
+
+#[test]
+fn png_converts_display_p3_to_srgb_before_removing_icc() {
+    let profile = moxcms::ColorProfile::new_display_p3().encode().unwrap();
+    let mut input = Vec::new();
+    let mut encoder = PngEncoder::new(&mut input);
+    encoder.set_icc_profile(profile).unwrap();
+    encoder
+        .write_image(&[180, 100, 50, 128], 1, 1, image::ExtendedColorType::Rgba8)
+        .unwrap();
+
+    let output = clean_image(&input, Format::Png, 95).unwrap();
+    let pixels = image::load_from_memory_with_format(&output, ImageFormat::Png)
+        .unwrap()
+        .into_rgba8();
+    for (actual, expected) in pixels.get_pixel(0, 0).0.into_iter().zip([192, 95, 34, 128]) {
+        assert!(actual.abs_diff(expected) <= 2, "{pixels:?}");
+    }
+    let png = Png::from_bytes(output.into()).unwrap();
+    assert!(png.chunk_by_type(*b"iCCP").is_none());
+}
+
+#[test]
+fn png_without_icc_keeps_16_bit_pixels_and_gamma() {
+    let pixels = image::ImageBuffer::from_pixel(2, 1, LumaA([33_000u16, 45_678]));
+    let image = DynamicImage::ImageLumaA16(pixels.clone());
+    let mut input = Vec::new();
+    PngEncoder::new(&mut input)
+        .write_image(image.as_bytes(), 2, 1, image::ExtendedColorType::La16)
+        .unwrap();
+    let mut png = Png::from_bytes(input.into()).unwrap();
+    let gamma = 100_000u32.to_be_bytes();
+    png.chunks_mut()
+        .insert(1, PngChunk::new(*b"gAMA", gamma.to_vec().into()));
+    let mut input = Vec::new();
+    png.encoder().write_to(&mut input).unwrap();
+
+    let output = clean_image(&input, Format::Png, 95).unwrap();
+    let cleaned = image::load_from_memory_with_format(&output, ImageFormat::Png)
+        .unwrap()
+        .into_luma_alpha16();
+    assert_eq!(cleaned, pixels);
+    let png = Png::from_bytes(output.into()).unwrap();
+    assert_eq!(
+        png.chunk_by_type(*b"gAMA").unwrap().contents().as_ref(),
+        gamma
+    );
+}
+
+#[test]
+fn png_converts_16_bit_grayscale_profile_and_keeps_alpha() {
+    let profile = moxcms::ColorProfile::new_gray_with_gamma(1.0)
+        .encode()
+        .unwrap();
+    let mut input = Vec::new();
+    let mut encoder = PngEncoder::new(&mut input);
+    encoder.set_icc_profile(profile).unwrap();
+    let pixels = DynamicImage::ImageLumaA16(image::ImageBuffer::from_pixel(
+        1,
+        1,
+        LumaA([32768u16, 12000]),
+    ));
+    encoder
+        .write_image(pixels.as_bytes(), 1, 1, image::ExtendedColorType::La16)
+        .unwrap();
+
+    let output = clean_image(&input, Format::Png, 95).unwrap();
+    let pixels = image::load_from_memory_with_format(&output, ImageFormat::Png)
+        .unwrap()
+        .into_rgba16();
+    let [r, g, b, alpha] = pixels.get_pixel(0, 0).0;
+    assert!(r.abs_diff(48192) <= 64 && g.abs_diff(48192) <= 64 && b.abs_diff(48192) <= 64);
+    assert_eq!(alpha, 12000);
 }
 
 #[test]
