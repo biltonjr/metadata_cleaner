@@ -2,9 +2,11 @@
 
 mod color;
 mod inspection;
+mod lossless;
 mod verification;
 
 pub use inspection::{GpsStatus, InspectError, Inspection, inspect_image};
+pub use lossless::LosslessLimit;
 
 use std::io::Cursor;
 
@@ -28,6 +30,11 @@ pub enum CleanError {
     InvalidQuality,
     #[error("La animación no está soportada")]
     UnsupportedAnimation,
+    #[error("{}", match .0 {
+        LosslessLimit::Orientation => "La imagen necesita rotarse; no se puede limpiar sin pérdida",
+        LosslessLimit::ColorProfile => "La imagen tiene un perfil ICC; no se puede limpiar sin pérdida",
+    })]
+    LosslessUnavailable(LosslessLimit),
     #[error("No se pudo procesar la imagen: {0}")]
     Image(#[from] image::ImageError),
     #[error("No se pudo codificar la imagen WebP: {0}")]
@@ -95,6 +102,15 @@ pub fn clean_image(input: &[u8], format: Format, quality: u8) -> Result<Vec<u8>,
     }
 
     verification::verify(output, format, (width, height))
+}
+
+/// Remove metadata by editing the container, without decoding or re-encoding pixels.
+///
+/// The compressed image data is copied byte for byte. Images that need a rotation or a
+/// color conversion first fail with [`CleanError::LosslessUnavailable`]; use [`clean_image`]
+/// for them.
+pub fn clean_image_lossless(input: &[u8], format: Format) -> Result<Vec<u8>, CleanError> {
+    lossless::clean(input, format)
 }
 
 fn decode_still(mut decoder: impl ImageDecoder) -> Result<(DynamicImage, bool), CleanError> {
