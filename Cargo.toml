@@ -10,6 +10,7 @@ default-run = "metaclean"
 clap = { version = "4.5", features = ["derive"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png", "webp"] }
 img-parts = "0.4.2"
+kamadak-exif = "0.6.2"
 moxcms = "0.8.1"
 tempfile = "3.27"
 thiserror = "2"

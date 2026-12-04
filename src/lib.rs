@@ -1,7 +1,10 @@
 //! Clean a single image without reading or writing files.
 
 mod color;
+mod inspection;
 mod verification;
+
+pub use inspection::{GpsStatus, InspectError, Inspection, inspect_image};
 
 use std::io::Cursor;
 
