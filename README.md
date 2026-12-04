@@ -100,4 +100,17 @@ cargo test --locked
 
 El [informe del benchmark](docs/RUST_BENCHMARK.md) documenta la comparación con la versión anterior.
 
+## Integración continua y versiones
+
+[`ci.yml`](.github/workflows/ci.yml) se ejecuta en cada push a `main` y en cada pull request. Comprueba el formato (`cargo fmt --check`), `clippy` sin avisos, las pruebas en Linux, macOS y Windows, y que el proyecto compile con Rust 1.88.
+
+Para publicar una versión, sube la misma versión de `Cargo.toml` como etiqueta:
+
+```bash
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+[`release.yml`](.github/workflows/release.yml) comprueba que la etiqueta coincida con `Cargo.toml`, compila `metaclean` y `metadata-cleaner` para Linux x86_64, macOS (Apple Silicon e Intel) y Windows x86_64, y los adjunta a un release de GitHub junto con `SHA256SUMS`.
+
 [Licencia MIT](LICENSE)
