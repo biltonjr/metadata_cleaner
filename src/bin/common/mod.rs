@@ -19,7 +19,7 @@ const DEFAULT_QUALITY: u8 = 95;
 #[command(
     name = "metaclean",
     version,
-    about = "Limpia metadatos de imágenes JPEG, PNG y WebP",
+    about = "Limpia metadatos de imágenes JPEG, PNG, WebP y HEIC",
     after_help = "\
 Ejemplos de uso
   metaclean --inspect foto.jpg
@@ -218,7 +218,7 @@ fn inspect_file(path: &Path) -> Result<(), String> {
         argument_error("--inspect solo admite un archivo individual");
     }
     let Some((_, format)) = supported_extension(path) else {
-        return Err("La entrada debe tener una extensión JPG, JPEG, PNG o WebP".into());
+        return Err("La entrada debe tener una extensión JPG, JPEG, PNG, WebP, HEIC o HEIF".into());
     };
     let bytes = fs::read(path).map_err(|error| format!("No se pudo leer el archivo: {error}"))?;
     let report = inspect_image(bytes, format).map_err(|error| error.to_string())?;
@@ -308,7 +308,7 @@ fn process_single(arguments: &Arguments, options: Options, summary: &mut Summary
         summary.record(
             input,
             input,
-            Err("La entrada debe tener una extensión JPG, JPEG, PNG o WebP".into()),
+            Err("La entrada debe tener una extensión JPG, JPEG, PNG, WebP, HEIC o HEIF".into()),
         );
         return;
     };
@@ -510,6 +510,7 @@ fn supported_extension(path: &Path) -> Option<(String, Format)> {
         "jpg" | "jpeg" => Format::Jpeg,
         "png" => Format::Png,
         "webp" => Format::WebP,
+        "heic" | "heif" => Format::Heic,
         _ => return None,
     };
     Some((extension, format))
@@ -614,7 +615,8 @@ fn clean_bytes(
     options: Options,
     source: &Path,
 ) -> Result<Vec<u8>, String> {
-    if options.lossless {
+    // HEIC pixels are never decoded, so its only mode is the lossless one.
+    if options.lossless || format == Format::Heic {
         match clean_image_lossless(original, format) {
             Err(error @ CleanError::LosslessUnavailable(_)) => {
                 eprintln!("Aviso en '{}': {error}. Se recodifica.", source.display());

@@ -49,14 +49,19 @@ fn mixed_batch_keeps_positions_and_reports_errors() {
         work.path(),
         &[fixtures.to_str().unwrap(), "limpias"],
     );
-    assert_summary(&output, 1, 3, 3);
+    assert_summary(&output, 1, 4, 3);
     let errors = String::from_utf8_lossy(&output.stderr);
     for file in ["03-animado.png", "04-animado.webp", "05-danado.jpg"] {
         assert!(errors.contains(file), "{errors}");
     }
     assert_eq!(
         names(&work.path().join("limpias")),
-        ["clean001.jpg", "clean002.png", "clean006.webp"]
+        [
+            "clean001.jpg",
+            "clean002.png",
+            "clean006.webp",
+            "clean007.heic"
+        ]
     );
 }
 
@@ -690,4 +695,33 @@ fn parallel_batch_reports_in_name_order_and_validates_jobs() {
         assert_eq!(output.status.code(), Some(2), "{bad}: {output:?}");
     }
     assert!(!work.path().join("otra").exists());
+}
+
+#[test]
+fn heic_is_cleaned_without_loss_even_without_the_flag() {
+    let work = tempfile::tempdir().unwrap();
+    let heic = include_bytes!("fixtures/rust/07-exif.heic");
+    fs::write(work.path().join("foto.HEIC"), heic).unwrap();
+
+    let output = run(METACLEAN, work.path(), &["--inspect", "foto.HEIC"]);
+    assert!(String::from_utf8_lossy(&output.stdout).contains("EXIF: sí"));
+
+    let output = run(METACLEAN, work.path(), &["foto.HEIC", "-q", "50"]);
+    assert_summary(&output, 0, 1, 0);
+    assert!(output.stderr.is_empty(), "{output:?}");
+    let clean = fs::read(work.path().join("foto-limpia.HEIC")).unwrap();
+    assert_eq!(
+        clean,
+        metadata_cleaner::clean_image_lossless(heic, Format::Heic).unwrap()
+    );
+
+    let output = run(METACLEAN, work.path(), &["--inspect", "foto-limpia.HEIC"]);
+    assert!(String::from_utf8_lossy(&output.stdout).contains("EXIF: no"));
+
+    // A batch picks up .heic and .heif files by extension.
+    fs::create_dir_all(work.path().join("lote")).unwrap();
+    fs::write(work.path().join("lote/a.heif"), heic).unwrap();
+    let output = run(METACLEAN, work.path(), &["lote", "salida"]);
+    assert_summary(&output, 0, 1, 0);
+    assert_eq!(names(&work.path().join("salida")), ["clean001.heif"]);
 }

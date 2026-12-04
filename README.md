@@ -1,6 +1,6 @@
 # metaclean
 
-CLI en Rust para limpiar metadatos de imágenes JPEG, PNG y WebP estáticas. Procesa archivos individuales o carpetas en tu máquina. Retira EXIF, GPS, IPTC, XMP, perfiles ICC de origen, comentarios y texto almacenado como metadatos.
+CLI en Rust para limpiar metadatos de imágenes JPEG, PNG, WebP estáticas y HEIC. Procesa archivos individuales o carpetas en tu máquina. Retira EXIF, GPS, IPTC, XMP, perfiles ICC de origen, comentarios y texto almacenado como metadatos.
 
 ## Compilar
 
@@ -74,6 +74,17 @@ Dos casos requieren tocar los píxeles: una orientación EXIF distinta de 1 y un
 ## Procesamiento en paralelo
 
 Los lotes limpian varias imágenes a la vez, una por núcleo disponible. El resumen y la salida `--json` siguen el orden por nombre, igual que con un solo hilo. `--jobs N` (`-j N`) limita cuántas imágenes se procesan a la vez. Úsalo si las imágenes son muy grandes y quieres consumir menos memoria: `-j 1` equivale al proceso secuencial.
+
+## HEIC y HEIF
+
+```bash
+./target/release/metaclean --inspect foto.heic
+./target/release/metaclean foto.heic
+```
+
+Los archivos `.heic` y `.heif` (fotos de iPhone) se limpian siempre sin pérdida: `metaclean` no decodifica HEVC, así que no hay `--lossless` ni `--quality` que aplicar. El CLI elimina los elementos EXIF (incluido el GPS), XMP y otros metadatos del contenedor, recorta sus bytes de `mdat` y recalcula los desplazamientos del resto. Antes de guardar comprueba que los datos de cada imagen restante, miniaturas incluidas, son idénticos a los del original.
+
+Se conservan la rotación (`irot`, `imir`) y el espacio de color, incluido su perfil ICC, porque forman parte de cómo se muestra la imagen. Las secuencias HEIF y los archivos con metadatos fuera de `mdat` se rechazan con un error.
 
 ## Calidad
 
