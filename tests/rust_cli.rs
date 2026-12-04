@@ -644,3 +644,50 @@ fn json_prints_one_escaped_object_per_file_and_a_summary() {
     assert!(stdout.ends_with("{\"processed\":2,\"failed\":0,\"dry_run\":true}\n"));
     assert!(!work.path().join("otra").exists());
 }
+
+#[test]
+fn parallel_batch_reports_in_name_order_and_validates_jobs() {
+    let work = tempfile::tempdir().unwrap();
+    let input = work.path().join("fotos");
+    fs::create_dir_all(&input).unwrap();
+    for number in 0..24 {
+        let (name, bytes): (_, &[u8]) = if number == 7 {
+            (format!("f{number:02}.jpg"), b"no es una imagen")
+        } else {
+            (format!("f{number:02}.png"), PNG)
+        };
+        fs::write(input.join(name), bytes).unwrap();
+    }
+
+    let sequential = run(
+        METACLEAN,
+        work.path(),
+        &["fotos", "uno", "-j", "1", "--json"],
+    );
+    let parallel = run(
+        METACLEAN,
+        work.path(),
+        &["fotos", "varios", "-j", "8", "--json"],
+    );
+    assert_eq!(sequential.status.code(), Some(1));
+    assert_eq!(sequential.stdout, parallel.stdout);
+    let stdout = String::from_utf8(parallel.stdout).unwrap();
+    assert!(
+        stdout
+            .lines()
+            .nth(7)
+            .unwrap()
+            .contains(r#""status":"error""#)
+    );
+    assert!(stdout.ends_with("{\"processed\":23,\"failed\":1,\"dry_run\":false}\n"));
+    assert_eq!(
+        names(&work.path().join("uno")),
+        names(&work.path().join("varios"))
+    );
+
+    for bad in ["0", "-1", "x"] {
+        let output = run(METACLEAN, work.path(), &["fotos", "otra", "--jobs", bad]);
+        assert_eq!(output.status.code(), Some(2), "{bad}: {output:?}");
+    }
+    assert!(!work.path().join("otra").exists());
+}

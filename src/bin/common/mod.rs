@@ -10,6 +10,7 @@ use clap::{CommandFactory, Parser, error::ErrorKind};
 use metadata_cleaner::{
     CleanError, Format, GpsStatus, clean_image, clean_image_lossless, inspect_image,
 };
+use rayon::prelude::*;
 use tempfile::NamedTempFile;
 
 const DEFAULT_QUALITY: u8 = 95;
@@ -69,6 +70,14 @@ struct Arguments {
     /// Imprime un objeto JSON por línea para cada archivo y uno final con el resumen.
     #[arg(long, conflicts_with = "inspect")]
     json: bool,
+    /// Imágenes de un lote que se procesan a la vez. Predeterminado: los núcleos disponibles.
+    #[arg(
+        short = 'j',
+        long,
+        value_name = "N",
+        value_parser = clap::value_parser!(u16).range(1..)
+    )]
+    jobs: Option<u16>,
     /// Muestra las categorías de metadatos de un archivo sin modificarlo.
     #[arg(long, conflicts_with_all = ["output", "in_place", "quality"])]
     inspect: bool,
@@ -178,7 +187,18 @@ pub fn run() -> ExitCode {
         json: arguments.json,
         ..Summary::default()
     };
-    let result = process_input(&arguments, &mut summary);
+    let mut pool = rayon::ThreadPoolBuilder::new();
+    if let Some(jobs) = arguments.jobs {
+        pool = pool.num_threads(usize::from(jobs));
+    }
+    let pool = match pool.build() {
+        Ok(pool) => pool,
+        Err(error) => {
+            eprintln!("Error: no se pudo crear el grupo de hilos: {error}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let result = pool.install(|| process_input(&arguments, &mut summary));
     if let Err(error) = &result {
         eprintln!("Error: {error}");
     }
@@ -378,19 +398,28 @@ fn process_candidates(
     options: Options,
     summary: &mut Summary,
 ) {
-    for (position, candidate) in candidates.into_iter().enumerate() {
-        let number = position + 1;
-        let name = format!("{prefix}{number:03}.{}", candidate.extension);
-        summary.record(
-            &relative.join(&candidate.name),
-            &relative.join(&name),
-            process_image(
+    // Images are cleaned in parallel, but results are reported in name order.
+    let results: Vec<_> = candidates
+        .par_iter()
+        .enumerate()
+        .map(|(position, candidate)| {
+            let number = position + 1;
+            let name = format!("{prefix}{number:03}.{}", candidate.extension);
+            let result = process_image(
                 &input.join(&candidate.name),
                 &output.join(&name),
                 candidate.format,
                 options,
                 false,
-            ),
+            );
+            (name, result)
+        })
+        .collect();
+    for (candidate, (name, result)) in candidates.iter().zip(results) {
+        summary.record(
+            &relative.join(&candidate.name),
+            &relative.join(&name),
+            result,
         );
     }
 }

@@ -12,6 +12,7 @@ image = { version = "0.25.10", default-features = false, features = ["jpeg", "pn
 img-parts = "0.4.2"
 kamadak-exif = "0.6.2"
 moxcms = "0.8.1"
+rayon = "1"
 tempfile = "3.27"
 thiserror = "2"
 webp-lossy = { version = "0.2.0", features = ["vp8l"] }
