@@ -1,6 +1,7 @@
 //! Clean a single image without reading or writing files.
 
 mod color;
+mod heic;
 mod inspection;
 mod lossless;
 mod verification;
@@ -22,6 +23,8 @@ pub enum Format {
     Jpeg,
     Png,
     WebP,
+    /// HEIC/HEIF. It is only cleaned without loss, because pixels are never decoded.
+    Heic,
 }
 
 #[derive(Debug, Error)]
@@ -35,6 +38,12 @@ pub enum CleanError {
         LosslessLimit::ColorProfile => "La imagen tiene un perfil ICC; no se puede limpiar sin pérdida",
     })]
     LosslessUnavailable(LosslessLimit),
+    #[error("HEIC solo admite limpieza sin pérdida")]
+    LosslessOnly,
+    #[error("El contenedor HEIC está incompleto o tiene una estructura inválida")]
+    InvalidContainer,
+    #[error("El contenedor HEIC no está soportado: {0}")]
+    UnsupportedContainer(&'static str),
     #[error("No se pudo procesar la imagen: {0}")]
     Image(#[from] image::ImageError),
     #[error("No se pudo codificar la imagen WebP: {0}")]
@@ -57,6 +66,7 @@ pub fn clean_image(input: &[u8], format: Format, quality: u8) -> Result<Vec<u8>,
 
     let reader = Cursor::new(input);
     let (image, converted_profile) = match format {
+        Format::Heic => return Err(CleanError::LosslessOnly),
         Format::Jpeg => decode_still(jpeg::JpegDecoder::new(reader)?)?,
         Format::Png => {
             let decoder = png::PngDecoder::with_limits(reader, Limits::default())?;
@@ -77,6 +87,7 @@ pub fn clean_image(input: &[u8], format: Format, quality: u8) -> Result<Vec<u8>,
     let (width, height) = (image.width(), image.height());
     let mut output = Vec::new();
     match format {
+        Format::Heic => return Err(CleanError::LosslessOnly),
         Format::Jpeg => {
             jpeg::JpegEncoder::new_with_quality(&mut output, quality).encode_image(&image)?;
         }

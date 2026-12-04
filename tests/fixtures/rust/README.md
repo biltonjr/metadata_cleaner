@@ -11,4 +11,6 @@ Todos los archivos fueron generados con datos sintéticos.
 | `05-danado.jpg` | Archivo de texto con extensión JPEG. | Informar el error de lectura y omitir la salida. |
 | `06-estatico.webp` | WebP de 8 × 6 con alfa 64 en la mitad izquierda y 255 en la derecha, EXIF y XMP. | Conservar dimensiones y canal alfa. EXIF y XMP desaparecen. |
 
-Al procesar la carpeta completa con los valores predeterminados y una salida vacía, se esperan `clean001.jpg`, `clean002.png` y `clean006.webp`. El resumen indica tres archivos procesados y tres errores. El proceso termina con código `1`.
+Al procesar la carpeta completa con los valores predeterminados y una salida vacía, se esperan `clean001.jpg`, `clean002.png`, `clean006.webp` y `clean007.heic`. El resumen indica cuatro archivos procesados y tres errores. El proceso termina con código `1`.
+
+| `07-exif.heic` | HEIC mínimo con un bloque EXIF. Procede de las pruebas de [kamadak-exif](https://github.com/kamadak/exif-rs) (licencia BSD-2-Clause). | El EXIF desaparece y el resto de los elementos del contenedor conserva sus bytes. `--inspect` pasa de EXIF «sí» a «no». |

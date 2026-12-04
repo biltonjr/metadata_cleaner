@@ -37,6 +37,7 @@ pub fn inspect_image(input: Vec<u8>, format: Format) -> Result<Inspection, Inspe
         Format::Jpeg => inspect_jpeg(&input),
         Format::Png => inspect_png(input.into()),
         Format::WebP => inspect_webp(input.into()),
+        Format::Heic => inspect_heic(&input),
     }
 }
 
@@ -156,6 +157,28 @@ fn inspect_png(input: Bytes) -> Result<Inspection, InspectError> {
                 }
             }
             _ => {}
+        }
+    }
+    Ok(report)
+}
+
+fn inspect_heic(input: &[u8]) -> Result<Inspection, InspectError> {
+    let heif = crate::heic::Heif::parse(input).map_err(|_| InspectError::InvalidStructure)?;
+    let metadata = heif.metadata();
+    let mut report = Inspection {
+        xmp: metadata.xmp,
+        icc: metadata.icc,
+        ..Inspection::default()
+    };
+    for exif in &metadata.exif {
+        match exif {
+            Some(tiff) => report.read_exif(tiff),
+            None => {
+                report.exif = true;
+                if report.gps != GpsStatus::Present {
+                    report.gps = GpsStatus::UnreadableExif;
+                }
+            }
         }
     }
     Ok(report)

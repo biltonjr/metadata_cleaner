@@ -16,11 +16,15 @@ pub enum LosslessLimit {
 }
 
 pub(crate) fn clean(input: &[u8], format: Format) -> Result<Vec<u8>, CleanError> {
+    if format == Format::Heic {
+        return crate::heic::clean(input);
+    }
     let input = Bytes::copy_from_slice(input);
     let (output, dimensions) = match format {
         Format::Jpeg => clean_jpeg(input)?,
         Format::Png => clean_png(input)?,
         Format::WebP => clean_webp(input)?,
+        Format::Heic => unreachable!(),
     };
     if dimensions.is_none() || output.is_empty() {
         return Err(CleanError::UnexpectedOutput);

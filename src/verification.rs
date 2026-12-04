@@ -18,6 +18,7 @@ pub(crate) fn verify(
         Format::Jpeg => verify_jpeg(&output, dimensions)?,
         Format::Png => verify_png(&output, dimensions)?,
         Format::WebP => verify_webp(&output, dimensions)?,
+        Format::Heic => return Err(CleanError::LosslessOnly),
     };
     if !valid {
         return Err(CleanError::UnexpectedOutput);
