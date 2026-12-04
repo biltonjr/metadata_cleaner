@@ -8,10 +8,11 @@ Necesitas Rust 1.88 o superior y Cargo. Desde la raíz del repositorio:
 
 ```bash
 cargo build --release --locked
+./target/release/metaclean --version
 ./target/release/metaclean --help
 ```
 
-El alias `metadata-cleaner` acepta los mismos argumentos.
+`--version` (`-V`) imprime la versión del binario y `--help` (`-h`) incluye ejemplos de uso. El alias `metadata-cleaner` acepta los mismos argumentos.
 
 ## Inspeccionar metadatos
 
