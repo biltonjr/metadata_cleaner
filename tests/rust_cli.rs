@@ -318,3 +318,63 @@ fn in_place_rejects_a_symlink_and_keeps_the_target() {
     assert_eq!(fs::read_link(link).unwrap(), original);
     assert_eq!(fs::read(original).unwrap(), JPEG);
 }
+
+#[test]
+fn inspect_reports_categories_without_writing_or_showing_values() {
+    let work = tempfile::tempdir().unwrap();
+    let image = work.path().join("foto.jpg");
+    fs::write(&image, JPEG).unwrap();
+
+    let result = run(METACLEAN, work.path(), &["--inspect", "foto.jpg"]);
+    assert_eq!(result.status.code(), Some(0), "{result:?}");
+    let report = String::from_utf8(result.stdout).unwrap();
+    for category in [
+        "EXIF: sí",
+        "GPS (EXIF): sí",
+        "XMP: sí",
+        "Perfil ICC: sí",
+        "Comentarios: sí",
+    ] {
+        assert!(report.lines().any(|line| line == category), "{report}");
+    }
+    assert!(!report.contains("Synthetic author"));
+    assert!(result.stderr.is_empty());
+    assert_eq!(fs::read(&image).unwrap(), JPEG);
+    assert_eq!(names(work.path()), ["foto.jpg"]);
+
+    let cleaned = run(METACLEAN, work.path(), &["foto.jpg"]);
+    assert_summary(&cleaned, 0, 1, 0);
+    let report = run(ALIAS, work.path(), &["foto-limpia.jpg", "--inspect"]);
+    assert_eq!(report.status.code(), Some(0), "{report:?}");
+    let report = String::from_utf8(report.stdout).unwrap();
+    let categories = report.lines().skip(1);
+    assert_eq!(categories.clone().count(), 7);
+    assert!(categories.into_iter().all(|line| line.ends_with(": no")));
+    assert_eq!(names(work.path()), ["foto-limpia.jpg", "foto.jpg"]);
+}
+
+#[test]
+fn inspect_handles_animated_inputs_and_rejects_invalid_combinations() {
+    let work = tempfile::tempdir().unwrap();
+    fs::write(work.path().join("animada.png"), APNG).unwrap();
+    fs::write(work.path().join("truncada.jpg"), &JPEG[..JPEG.len() - 2]).unwrap();
+
+    let animated = run(METACLEAN, work.path(), &["--inspect", "animada.png"]);
+    assert!(animated.status.success(), "{animated:?}");
+    assert_eq!(fs::read(work.path().join("animada.png")).unwrap(), APNG);
+
+    let truncated = run(METACLEAN, work.path(), &["--inspect", "truncada.jpg"]);
+    assert_eq!(truncated.status.code(), Some(1), "{truncated:?}");
+    assert!(truncated.stdout.is_empty());
+    assert!(!truncated.stderr.is_empty());
+
+    for args in [
+        &["--inspect", "."][..],
+        &["--inspect", "animada.png", "-i"],
+        &["--inspect", "animada.png", "salida.png"],
+    ] {
+        let result = run(METACLEAN, work.path(), args);
+        assert_eq!(result.status.code(), Some(2), "{result:?}");
+    }
+    assert_eq!(names(work.path()), ["animada.png", "truncada.jpg"]);
+}

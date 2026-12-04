@@ -7,7 +7,7 @@ use std::{
 };
 
 use clap::{CommandFactory, Parser, error::ErrorKind};
-use metadata_cleaner::{Format, clean_image};
+use metadata_cleaner::{Format, GpsStatus, clean_image, inspect_image};
 use tempfile::NamedTempFile;
 
 const DEFAULT_QUALITY: u8 = 95;
@@ -33,6 +33,9 @@ struct Arguments {
     /// Reemplaza un archivo individual después de verificar la copia temporal.
     #[arg(short = 'i', long, conflicts_with = "output")]
     in_place: bool,
+    /// Muestra las categorías de metadatos de un archivo sin modificarlo.
+    #[arg(long, conflicts_with_all = ["output", "in_place"])]
+    inspect: bool,
 }
 
 struct Candidate {
@@ -64,6 +67,15 @@ impl Summary {
 
 pub fn run() -> ExitCode {
     let arguments = Arguments::parse();
+    if arguments.inspect {
+        return match inspect_file(&arguments.input) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(error) => {
+                eprintln!("Error en '{}': {error}", arguments.input.display());
+                ExitCode::FAILURE
+            }
+        };
+    }
     let mut summary = Summary::default();
     let result = process_input(&arguments, &mut summary);
     if let Err(error) = &result {
@@ -79,6 +91,39 @@ pub fn run() -> ExitCode {
     } else {
         ExitCode::FAILURE
     }
+}
+
+fn inspect_file(path: &Path) -> Result<(), String> {
+    let metadata =
+        fs::metadata(path).map_err(|error| format!("No se pudo acceder al archivo: {error}"))?;
+    if !metadata.is_file() {
+        argument_error("--inspect solo admite un archivo individual");
+    }
+    let Some((_, format)) = supported_extension(path) else {
+        return Err("La entrada debe tener una extensión JPG, JPEG, PNG o WebP".into());
+    };
+    let bytes = fs::read(path).map_err(|error| format!("No se pudo leer el archivo: {error}"))?;
+    let report = inspect_image(bytes, format).map_err(|error| error.to_string())?;
+    let presence = |present: bool| if present { "sí" } else { "no" };
+    let gps = match report.gps {
+        GpsStatus::Present => "sí",
+        GpsStatus::Absent => "no",
+        GpsStatus::UnreadableExif => "indeterminado (EXIF ilegible)",
+    };
+
+    println!("Metadatos en '{}'", path.display());
+    for (name, status) in [
+        ("EXIF", presence(report.exif)),
+        ("GPS (EXIF)", gps),
+        ("IPTC/Photoshop", presence(report.iptc_or_photoshop)),
+        ("XMP", presence(report.xmp)),
+        ("Perfil ICC", presence(report.icc)),
+        ("Comentarios", presence(report.comments)),
+        ("Texto PNG", presence(report.png_text)),
+    ] {
+        println!("{name}: {status}");
+    }
+    Ok(())
 }
 
 fn parse_prefix(prefix: &str) -> Result<String, &'static str> {
