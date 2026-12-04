@@ -6,9 +6,11 @@
 - Tres imágenes sintéticas de 1536 × 1024 por formato, con textura, gradientes y formas. Los lotes PNG y WebP incluyen transparencia. Se usó calidad 95 y se descartó una corrida de calentamiento por CLI y formato. Las tres corridas medidas se alternaron entre Python y Rust con carpetas de salida nuevas.
 - Entrada y salida en `/tmp` sobre `tmpfs`. El tiempo incluye el flujo completo del CLI, con la compresión y escritura propias de cada implementación. Las cifras describen este equipo y corpus, sin extrapolar a fotos reales ni a destinos en disco.
 
-Para reproducirlo en Linux con Python 3.10 o superior, Pillow y GNU time, ejecuta estos comandos desde la raíz del repositorio. Si GNU time está fuera del `PATH`, indica la ruta absoluta con `GNU_TIME`.
+El commit `3e6c351` conserva los dos CLI y el script original. Para repetir la comparación en Linux, usa Python 3.10 o superior, Pillow y GNU time. Si GNU time está fuera del `PATH`, indica la ruta absoluta con `GNU_TIME`.
 
 ```bash
+git worktree add --detach ../metaclean-benchmark 3e6c351
+cd ../metaclean-benchmark
 cargo build --release --locked
 python3 -B benchmarks/compare_clis.py
 ```
