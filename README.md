@@ -1,23 +1,42 @@
 # metaclean
 
-CLI en Rust para limpiar metadatos de imágenes JPEG, PNG y WebP estáticas. Procesa carpetas en tu máquina y crea copias en una carpeta de salida. Retira EXIF, GPS, IPTC, XMP, perfiles ICC de origen, comentarios y texto almacenado como metadatos.
+CLI en Rust para limpiar metadatos de imágenes JPEG, PNG y WebP estáticas. Procesa archivos individuales o carpetas en tu máquina. Retira EXIF, GPS, IPTC, XMP, perfiles ICC de origen, comentarios y texto almacenado como metadatos.
 
-## Compilar y usar
+## Compilar
 
 Necesitas Rust 1.88 o superior y Cargo. Desde la raíz del repositorio:
 
 ```bash
 cargo build --release --locked
-./target/release/metaclean ./originales ./limpias
-./target/release/metaclean ./originales ./limpias foto 90
 ./target/release/metaclean --help
 ```
 
-Las carpetas de entrada y salida deben ser distintas. El CLI procesa los archivos directamente en la entrada y conserva los originales y las copias que ya existan en la salida. Las copias se numeran por orden de nombre de entrada, como `clean001.jpg`. El alias `metadata-cleaner` acepta los mismos argumentos.
+El alias `metadata-cleaner` acepta los mismos argumentos.
 
-El prefijo predeterminado es `clean`. La calidad predeterminada es `95` y se puede ajustar de `1` a `100` para JPEG y WebP. PNG se codifica sin pérdida.
+## Limpiar un archivo
 
-El lote continúa si una imagen falla. Los archivos animados se omiten y cuentan como errores. El código de salida es `0` para un lote sin errores, `1` si falla el lote o algún archivo y `2` para argumentos inválidos.
+```bash
+./target/release/metaclean foto.jpg
+./target/release/metaclean foto.jpg salida.jpg
+./target/release/metaclean foto.jpg -i
+```
+
+Con un solo argumento, `metaclean` crea `foto-limpia.jpg` al lado del original. Si le das una salida, usa ese nombre y conserva el formato. Si el nombre de salida lleva extensión, debe corresponder al formato original.
+
+Las copias conservan los archivos existentes en el destino. Para reemplazar un archivo individual, usa `-i` o `--in-place`. El CLI verifica los datos limpios, los escribe en un archivo temporal junto al original y después reemplaza el archivo. Este modo requiere un archivo regular.
+
+## Limpiar una carpeta
+
+```bash
+./target/release/metaclean ./originales ./limpias
+./target/release/metaclean ./originales ./limpias foto 90
+```
+
+Las carpetas deben ser distintas. El CLI procesa los archivos directamente en la entrada y numera las copias por nombre, como `clean001.jpg`. El prefijo predeterminado es `clean`.
+
+La calidad predeterminada es `95` para JPEG y WebP. En lotes puedes ajustarla entre `1` y `100`. PNG se codifica sin pérdida.
+
+El lote continúa si una imagen falla. Los archivos animados se omiten y cuentan como errores. El código de salida es `0` para una ejecución sin errores, `1` si falla algún archivo o el acceso a una ruta y `2` para argumentos inválidos.
 
 ## Pruebas
 
