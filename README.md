@@ -48,6 +48,17 @@ Las carpetas deben ser distintas. El CLI procesa los archivos directamente en la
 
 El lote continúa si una imagen falla. Los archivos animados se omiten y cuentan como errores. El código de salida es `0` para una ejecución sin errores, `1` si falla algún archivo o el acceso a una ruta y `2` para argumentos inválidos.
 
+## Limpieza sin pérdida
+
+```bash
+./target/release/metaclean foto.jpg --lossless
+./target/release/metaclean ./originales ./limpias -l
+```
+
+`--lossless` (`-l`) elimina los metadatos editando el contenedor. Los datos comprimidos de la imagen se copian byte a byte, así que los píxeles no cambian, no hay degradación y el proceso es más rápido. También descarta los bytes añadidos tras el final del archivo.
+
+Dos casos requieren tocar los píxeles: una orientación EXIF distinta de 1 y un perfil ICC, que se convierte a sRGB antes de borrarse. En esos archivos el CLI muestra un aviso y recodifica con el modo normal, usando `--quality`. Las animaciones siguen sin soporte.
+
 ## Calidad
 
 `-q` y `--quality` aceptan un entero de `1` a `100` para JPEG y WebP, tanto en archivos individuales como en lotes. El valor predeterminado es `95`. JPEG y WebP usan compresión con pérdida incluso a `100`. PNG usa compresión sin pérdida.
