@@ -1,0 +1,11 @@
+[package]
+name = "metadata-cleaner"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT"
+
+[dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+img-parts = "0.4.2"
+thiserror = "2"
