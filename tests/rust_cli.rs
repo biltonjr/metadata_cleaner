@@ -4,10 +4,13 @@ use std::{
     process::{Command, Output, Stdio},
 };
 
+use img_parts::{ImageEXIF, jpeg::Jpeg, png::Png};
+
 const METACLEAN: &str = env!("CARGO_BIN_EXE_metaclean");
 const ALIAS: &str = env!("CARGO_BIN_EXE_metadata-cleaner");
 const PNG: &[u8] = include_bytes!("fixtures/rust/02-paleta-alfa.png");
 const JPEG: &[u8] = include_bytes!("fixtures/rust/01-orientacion-gps.jpg");
+const APNG: &[u8] = include_bytes!("fixtures/rust/03-animado.png");
 
 fn run(program: &str, directory: &Path, args: &[&str]) -> Output {
     Command::new(program)
@@ -173,4 +176,145 @@ fn directory_errors_and_empty_batches_have_a_summary() {
         0,
         0,
     );
+}
+
+#[test]
+fn single_file_defaults_to_a_clean_sibling_and_keeps_the_original() {
+    let work = tempfile::tempdir().unwrap();
+    let folder = work.path().join("mis fotos");
+    fs::create_dir(&folder).unwrap();
+    let original = folder.join("viaje.2026.PNG");
+    fs::write(&original, PNG).unwrap();
+
+    let output = run(METACLEAN, work.path(), &["mis fotos/viaje.2026.PNG"]);
+    assert_summary(&output, 0, 1, 0);
+    assert_eq!(fs::read(&original).unwrap(), PNG);
+    let copy = folder.join("viaje.2026-limpia.PNG");
+    let cleaned = image::open(&copy).unwrap().into_rgba8();
+    let expected = image::load_from_memory(PNG).unwrap().into_rgba8();
+    assert_eq!(cleaned, expected);
+    let png = Png::from_bytes(fs::read(copy).unwrap().into()).unwrap();
+    assert!(png.chunk_by_type(*b"tEXt").is_none());
+    assert!(png.chunk_by_type(*b"iTXt").is_none());
+}
+
+#[test]
+fn single_file_uses_the_explicit_name_and_preserves_the_format() {
+    let work = tempfile::tempdir().unwrap();
+    let original = work.path().join("foto.jpg");
+    fs::write(&original, JPEG).unwrap();
+    fs::create_dir(work.path().join("salidas")).unwrap();
+
+    for destination in ["salidas/foto.jpeg", "salidas/foto-limpia"] {
+        let output = run(ALIAS, work.path(), &["foto.jpg", destination]);
+        assert_summary(&output, 0, 1, 0);
+        let bytes = fs::read(work.path().join(destination)).unwrap();
+        let jpeg = Jpeg::from_bytes(bytes.into()).unwrap();
+        assert_eq!(jpeg.dimensions(), Some((32, 48)));
+        assert!(jpeg.exif().is_none());
+    }
+    assert_eq!(fs::read(original).unwrap(), JPEG);
+    assert_eq!(
+        names(&work.path().join("salidas")),
+        ["foto-limpia", "foto.jpeg"]
+    );
+}
+
+#[test]
+fn single_file_copies_protect_existing_files() {
+    let work = tempfile::tempdir().unwrap();
+    fs::write(work.path().join("foto.png"), PNG).unwrap();
+    fs::write(work.path().join("foto-limpia.png"), b"contenido anterior").unwrap();
+
+    for args in [
+        &["foto.png"][..],
+        &["foto.png", "foto-limpia.png"],
+        &["foto.png", "./foto.png"],
+    ] {
+        let output = run(METACLEAN, work.path(), args);
+        assert_summary(&output, 1, 0, 1);
+        assert!(String::from_utf8_lossy(&output.stderr).contains("Ya existe"));
+    }
+    assert_eq!(fs::read(work.path().join("foto.png")).unwrap(), PNG);
+    assert_eq!(
+        fs::read(work.path().join("foto-limpia.png")).unwrap(),
+        b"contenido anterior"
+    );
+    assert_eq!(names(work.path()), ["foto-limpia.png", "foto.png"]);
+}
+
+#[test]
+fn in_place_replaces_only_the_original_path() {
+    let work = tempfile::tempdir().unwrap();
+    for (name, flag) in [("foto.jpg", "-i"), ("otra.jpg", "--in-place")] {
+        let original = work.path().join(name);
+        fs::write(&original, JPEG).unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&original, fs::Permissions::from_mode(0o640)).unwrap();
+        }
+
+        let output = run(METACLEAN, work.path(), &[flag, name]);
+        assert_summary(&output, 0, 1, 0);
+        let jpeg = Jpeg::from_bytes(fs::read(&original).unwrap().into()).unwrap();
+        assert_eq!(jpeg.dimensions(), Some((32, 48)));
+        assert!(jpeg.exif().is_none());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&original).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o640);
+        }
+    }
+    assert_eq!(names(work.path()), ["foto.jpg", "otra.jpg"]);
+}
+
+#[test]
+fn failed_in_place_cleaning_preserves_original_bytes() {
+    let work = tempfile::tempdir().unwrap();
+    for (name, bytes) in [("danada.jpg", &b"jpeg invalido"[..]), ("animada.png", APNG)] {
+        let original = work.path().join(name);
+        fs::write(&original, bytes).unwrap();
+        let output = run(METACLEAN, work.path(), &[name, "-i"]);
+        assert_summary(&output, 1, 0, 1);
+        assert_eq!(fs::read(original).unwrap(), bytes);
+    }
+    assert_eq!(names(work.path()), ["animada.png", "danada.jpg"]);
+}
+
+#[test]
+fn incompatible_modes_fail_before_creating_an_output() {
+    let work = tempfile::tempdir().unwrap();
+    fs::create_dir(work.path().join("originales")).unwrap();
+    fs::write(work.path().join("foto.jpg"), JPEG).unwrap();
+
+    for args in [
+        &["foto.jpg", "salida.jpg", "-i"][..],
+        &["foto.jpg", "salida.png"],
+        &["foto.jpg", "salida.jpg", "prefijo"],
+        &["originales", "--in-place"],
+        &["originales"],
+    ] {
+        let output = run(METACLEAN, work.path(), args);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        assert!(!output.stderr.is_empty());
+    }
+    assert_eq!(fs::read(work.path().join("foto.jpg")).unwrap(), JPEG);
+    assert_eq!(names(work.path()), ["foto.jpg", "originales"]);
+}
+
+#[cfg(unix)]
+#[test]
+fn in_place_rejects_a_symlink_and_keeps_the_target() {
+    let work = tempfile::tempdir().unwrap();
+    let original = work.path().join("original.jpg");
+    let link = work.path().join("enlace.jpg");
+    fs::write(&original, JPEG).unwrap();
+    std::os::unix::fs::symlink(&original, &link).unwrap();
+
+    let output = run(METACLEAN, work.path(), &["enlace.jpg", "-i"]);
+    assert_summary(&output, 1, 0, 1);
+    assert_eq!(fs::read_link(link).unwrap(), original);
+    assert_eq!(fs::read(original).unwrap(), JPEG);
 }
