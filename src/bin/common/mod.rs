@@ -7,7 +7,9 @@ use std::{
 };
 
 use clap::{CommandFactory, Parser, error::ErrorKind};
-use metadata_cleaner::{Format, GpsStatus, clean_image, inspect_image};
+use metadata_cleaner::{
+    CleanError, Format, GpsStatus, clean_image, clean_image_lossless, inspect_image,
+};
 use tempfile::NamedTempFile;
 
 const DEFAULT_QUALITY: u8 = 95;
@@ -23,6 +25,7 @@ Ejemplos de uso
   metaclean foto.jpg
   metaclean foto.jpg salida.jpg -q 85
   metaclean foto.jpg --in-place
+  metaclean foto.jpg --lossless
   metaclean ./originales ./limpias --quality 85"
 )]
 struct Arguments {
@@ -50,6 +53,10 @@ struct Arguments {
     /// Reemplaza un archivo individual después de verificar la copia temporal.
     #[arg(short = 'i', long, conflicts_with = "output")]
     in_place: bool,
+    /// Borra los metadatos sin recodificar los píxeles. Si la imagen necesita rotarse o
+    /// convertir su perfil ICC, se recodifica y se avisa.
+    #[arg(short = 'l', long, conflicts_with = "inspect")]
+    lossless: bool,
     /// Muestra las categorías de metadatos de un archivo sin modificarlo.
     #[arg(long, conflicts_with_all = ["output", "in_place", "quality"])]
     inspect: bool,
@@ -59,6 +66,12 @@ struct Candidate {
     name: OsString,
     extension: String,
     format: Format,
+}
+
+#[derive(Clone, Copy)]
+struct Options {
+    quality: u8,
+    lossless: bool,
 }
 
 #[derive(Default)]
@@ -160,10 +173,13 @@ fn process_input(arguments: &Arguments, summary: &mut Summary) -> Result<(), Str
     let input = &arguments.input;
     let metadata = fs::metadata(input)
         .map_err(|error| format!("No se pudo acceder a '{}': {error}", input.display()))?;
-    let quality = arguments
-        .quality
-        .or(arguments.batch_quality)
-        .unwrap_or(DEFAULT_QUALITY);
+    let options = Options {
+        quality: arguments
+            .quality
+            .or(arguments.batch_quality)
+            .unwrap_or(DEFAULT_QUALITY),
+        lossless: arguments.lossless,
+    };
 
     if metadata.is_dir() {
         if arguments.in_place {
@@ -176,14 +192,14 @@ fn process_input(arguments: &Arguments, summary: &mut Summary) -> Result<(), Str
             input,
             output,
             arguments.prefix.as_deref().unwrap_or("clean"),
-            quality,
+            options,
             summary,
         )
     } else if metadata.is_file() {
         if arguments.prefix.is_some() {
             argument_error("PREFIJO y CALIDAD posicionales solo se usan con carpetas");
         }
-        process_single(arguments, quality, summary);
+        process_single(arguments, options, summary);
         Ok(())
     } else {
         Err(format!(
@@ -193,7 +209,7 @@ fn process_input(arguments: &Arguments, summary: &mut Summary) -> Result<(), Str
     }
 }
 
-fn process_single(arguments: &Arguments, quality: u8, summary: &mut Summary) {
+fn process_single(arguments: &Arguments, options: Options, summary: &mut Summary) {
     let input = &arguments.input;
     let Some((_, format)) = supported_extension(input) else {
         summary.record(
@@ -221,7 +237,7 @@ fn process_single(arguments: &Arguments, quality: u8, summary: &mut Summary) {
     summary.record(
         input,
         &destination,
-        process_image(input, &destination, format, quality, arguments.in_place),
+        process_image(input, &destination, format, options, arguments.in_place),
     );
 }
 
@@ -229,7 +245,7 @@ fn process_batch(
     input: &Path,
     output: &Path,
     prefix: &str,
-    quality: u8,
+    options: Options,
     summary: &mut Summary,
 ) -> Result<(), String> {
     let input = fs::canonicalize(input).map_err(|error| {
@@ -267,7 +283,7 @@ fn process_batch(
                 &source,
                 &output.join(&name),
                 candidate.format,
-                quality,
+                options,
                 false,
             ),
         );
@@ -313,7 +329,7 @@ fn process_image(
     source: &Path,
     destination: &Path,
     format: Format,
-    quality: u8,
+    options: Options,
     in_place: bool,
 ) -> Result<(), String> {
     let original_metadata = if in_place {
@@ -328,7 +344,7 @@ fn process_image(
     };
     let original =
         fs::read(source).map_err(|error| format!("No se pudo leer el archivo: {error}"))?;
-    let clean = clean_image(&original, format, quality).map_err(|error| error.to_string())?;
+    let clean = clean_bytes(&original, format, options, source)?;
 
     let output = destination
         .parent()
@@ -369,6 +385,23 @@ fn process_image(
         }
     })?;
     Ok(())
+}
+
+fn clean_bytes(
+    original: &[u8],
+    format: Format,
+    options: Options,
+    source: &Path,
+) -> Result<Vec<u8>, String> {
+    if options.lossless {
+        match clean_image_lossless(original, format) {
+            Err(error @ CleanError::LosslessUnavailable(_)) => {
+                eprintln!("Aviso en '{}': {error}. Se recodifica.", source.display());
+            }
+            result => return result.map_err(|error| error.to_string()),
+        }
+    }
+    clean_image(original, format, options.quality).map_err(|error| error.to_string())
 }
 
 fn same_snapshot(original: &fs::Metadata, current: &fs::Metadata) -> bool {

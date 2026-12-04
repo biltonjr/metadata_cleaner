@@ -506,3 +506,35 @@ fn invalid_or_conflicting_quality_does_not_write() {
     assert_eq!(fs::read(work.path().join("foto.jpg")).unwrap(), JPEG);
     assert_eq!(names(work.path()), ["foto.jpg", "originales"]);
 }
+
+#[test]
+fn lossless_flag_keeps_the_image_data_and_falls_back_with_a_warning() {
+    let work = tempfile::tempdir().unwrap();
+    fs::write(work.path().join("a.png"), PNG).unwrap();
+    fs::write(work.path().join("b.jpg"), JPEG).unwrap();
+
+    let output = run(METACLEAN, work.path(), &["a.png", "--lossless"]);
+    assert_summary(&output, 0, 1, 0);
+    let expected = metadata_cleaner::clean_image_lossless(PNG, Format::Png).unwrap();
+    assert_eq!(
+        fs::read(work.path().join("a-limpia.png")).unwrap(),
+        expected
+    );
+    assert!(output.stderr.is_empty(), "{output:?}");
+
+    // The fixture is rotated by EXIF, so the pixels must be re-encoded.
+    let output = run(METACLEAN, work.path(), &["b.jpg", "-l", "-q", "90"]);
+    assert_summary(&output, 0, 1, 0);
+    assert!(String::from_utf8_lossy(&output.stderr).contains("Se recodifica"));
+    assert_eq!(
+        fs::read(work.path().join("b-limpia.jpg")).unwrap(),
+        clean_image(JPEG, Format::Jpeg, 90).unwrap()
+    );
+
+    let output = run(
+        METACLEAN,
+        work.path(),
+        &["--inspect", "a.png", "--lossless"],
+    );
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+}
