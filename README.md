@@ -71,6 +71,10 @@ Dos casos requieren tocar los píxeles: una orientación EXIF distinta de 1 y un
 - `--dry-run` (`-n`) muestra qué se procesaría y con qué nombre, sin escribir archivos ni crear carpetas. No lee las imágenes, así que no detecta archivos dañados. Sí avisa si el destino ya existe.
 - `--json` imprime un objeto por línea con `source`, `destination`, `status` (`ok`, `dry-run` o `error`) y `error` si falla. La última línea es el resumen: `{"processed":2,"failed":0,"dry_run":false}`. Los errores por archivo van en el JSON y no en stderr.
 
+## Procesamiento en paralelo
+
+Los lotes limpian varias imágenes a la vez, una por núcleo disponible. El resumen y la salida `--json` siguen el orden por nombre, igual que con un solo hilo. `--jobs N` (`-j N`) limita cuántas imágenes se procesan a la vez. Úsalo si las imágenes son muy grandes y quieres consumir menos memoria: `-j 1` equivale al proceso secuencial.
+
 ## Calidad
 
 `-q` y `--quality` aceptan un entero de `1` a `100` para JPEG y WebP, tanto en archivos individuales como en lotes. El valor predeterminado es `95`. JPEG y WebP usan compresión con pérdida incluso a `100`. PNG usa compresión sin pérdida.
