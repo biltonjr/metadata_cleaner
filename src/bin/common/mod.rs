@@ -27,14 +27,23 @@ struct Arguments {
     /// Prefijo de las copias por lote. Predeterminado: clean.
     #[arg(value_name = "PREFIJO", value_parser = parse_prefix)]
     prefix: Option<String>,
-    /// Calidad de JPEG y WebP en lotes, de 1 a 100. Predeterminada: 95.
+    /// Calidad posicional de JPEG y WebP para lotes, de 1 a 100.
     #[arg(value_name = "CALIDAD", value_parser = clap::value_parser!(u8).range(1..=100))]
+    batch_quality: Option<u8>,
+    /// Calidad de JPEG y WebP, de 1 a 100. Se usa 95 si se omite.
+    #[arg(
+        short = 'q',
+        long,
+        value_name = "CALIDAD",
+        value_parser = clap::value_parser!(u8).range(1..=100),
+        conflicts_with = "batch_quality"
+    )]
     quality: Option<u8>,
     /// Reemplaza un archivo individual después de verificar la copia temporal.
     #[arg(short = 'i', long, conflicts_with = "output")]
     in_place: bool,
     /// Muestra las categorías de metadatos de un archivo sin modificarlo.
-    #[arg(long, conflicts_with_all = ["output", "in_place"])]
+    #[arg(long, conflicts_with_all = ["output", "in_place", "quality"])]
     inspect: bool,
 }
 
@@ -143,6 +152,10 @@ fn process_input(arguments: &Arguments, summary: &mut Summary) -> Result<(), Str
     let input = &arguments.input;
     let metadata = fs::metadata(input)
         .map_err(|error| format!("No se pudo acceder a '{}': {error}", input.display()))?;
+    let quality = arguments
+        .quality
+        .or(arguments.batch_quality)
+        .unwrap_or(DEFAULT_QUALITY);
 
     if metadata.is_dir() {
         if arguments.in_place {
@@ -155,14 +168,14 @@ fn process_input(arguments: &Arguments, summary: &mut Summary) -> Result<(), Str
             input,
             output,
             arguments.prefix.as_deref().unwrap_or("clean"),
-            arguments.quality.unwrap_or(DEFAULT_QUALITY),
+            quality,
             summary,
         )
     } else if metadata.is_file() {
         if arguments.prefix.is_some() {
             argument_error("PREFIJO y CALIDAD posicionales solo se usan con carpetas");
         }
-        process_single(arguments, summary);
+        process_single(arguments, quality, summary);
         Ok(())
     } else {
         Err(format!(
@@ -172,7 +185,7 @@ fn process_input(arguments: &Arguments, summary: &mut Summary) -> Result<(), Str
     }
 }
 
-fn process_single(arguments: &Arguments, summary: &mut Summary) {
+fn process_single(arguments: &Arguments, quality: u8, summary: &mut Summary) {
     let input = &arguments.input;
     let Some((_, format)) = supported_extension(input) else {
         summary.record(
@@ -200,13 +213,7 @@ fn process_single(arguments: &Arguments, summary: &mut Summary) {
     summary.record(
         input,
         &destination,
-        process_image(
-            input,
-            &destination,
-            format,
-            DEFAULT_QUALITY,
-            arguments.in_place,
-        ),
+        process_image(input, &destination, format, quality, arguments.in_place),
     );
 }
 
