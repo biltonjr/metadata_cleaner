@@ -85,66 +85,48 @@ A diferencia de otras herramientas que solo eliminan tags específicos, Metadata
 
 ## 🚀 Instalación
 
-### Requisitos previos
+### Instalar el comando
 
-- Python 3.8 o superior
-- pip (gestor de paquetes de Python)
-
-### Opción 1: Instalación desde repositorio
+Con [uv](https://docs.astral.sh/uv/getting-started/installation/) instalado, ejecuta desde la raíz del repositorio:
 
 ```bash
-# Clonar el repositorio
-git clone https://github.com/xBiltTom/metadata-cleaner.git
-cd metadata-cleaner
-
-# Crear entorno virtual (recomendado)
-python -m venv venv
-
-# Activar entorno virtual
-# En Windows:
-venv\Scripts\activate
-# En Linux/Mac:
-source venv/bin/activate
-
-# Instalar dependencias
-pip install -r requirements.txt
-
-# Instalar el paquete en modo desarrollo
-pip install -e .
+uv tool install .
 ```
 
-### Opción 2: Instalación directa (cuando esté en PyPI)
+Una vez instalado, usa `metadata-cleaner` desde cualquier carpeta. Si la terminal no encuentra el comando, ejecuta `uv tool update-shell` y abre una nueva terminal.
+
+### Generar un paquete instalable
+
+Desde la raíz del repositorio, ejecuta `uv build` para generar el wheel y el paquete fuente en `dist/`. Puedes compartir el archivo `.whl` e instalarlo con su ruta.
 
 ```bash
-pip install metadata-cleaner
+uv tool install ./dist/metadata_cleaner-1.0.0-py3-none-any.whl
 ```
 
 ## 📖 Uso
 
 ### Línea de comandos
 
-Una vez instalado, puedes usar la herramienta de varias formas:
-
 #### Uso básico
 
 ```bash
-python -m metadata_cleaner <carpeta_entrada> <carpeta_salida>
+metadata-cleaner <carpeta_entrada> <carpeta_salida>
 ```
 
 #### Ejemplos prácticos
 
 ```bash
 # Ejemplo 1: Limpieza básica
-python -m metadata_cleaner ./fotos_originales ./fotos_limpias
+metadata-cleaner ./fotos_originales ./fotos_limpias
 
 # Ejemplo 2: Con prefijo personalizado
-python -m metadata_cleaner ./vacaciones ./vacaciones_clean foto
+metadata-cleaner ./vacaciones ./vacaciones_clean foto
 
 # Ejemplo 3: Con calidad JPEG ajustada (90%)
-python -m metadata_cleaner ./originales ./output img 90
+metadata-cleaner ./originales ./output img 90
 
 # Ejemplo 4: Alta calidad (98%)
-python -m metadata_cleaner ./profesional ./profesional_clean pro 98
+metadata-cleaner ./profesional ./profesional_clean pro 98
 ```
 
 #### Parámetros
@@ -154,11 +136,11 @@ python -m metadata_cleaner ./profesional ./profesional_clean pro 98
 | `carpeta_entrada` | Ruta con imágenes originales | ✅ | - |
 | `carpeta_salida` | Ruta para imágenes limpias | ✅ | - |
 | `prefijo` | Prefijo para nombres de archivo | ❌ | `clean` |
-| `calidad` | Calidad JPEG (1-100) | ❌ | `95` |
+| `calidad` | Calidad JPEG y WebP (1-100) | ❌ | `95` |
 
 ### Uso como biblioteca Python
 
-También puedes usar Metadata Cleaner en tus propios scripts:
+Para importar Metadata Cleaner en tus propios scripts, instálalo en el entorno Python de tu proyecto con `python -m pip install /ruta/al/metadata_cleaner`.
 
 ```python
 from metadata_cleaner import eliminar_metadatos_forense

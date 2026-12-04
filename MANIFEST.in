@@ -4,8 +4,6 @@ include requirements.txt
 include CHANGELOG.md
 include CONTRIBUTING.md
 include QUICKSTART.md
-include PROJECT_STRUCTURE.md
-include GITHUB_SETUP.md
 
 recursive-include metadata_cleaner *.py
 recursive-include examples *.py *.md

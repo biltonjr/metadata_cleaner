@@ -16,7 +16,7 @@ metadata-cleaner/
 ├── README.md                  # Documentación principal
 ├── LICENSE                    # Licencia MIT
 ├── requirements.txt           # Dependencias
-├── setup.py                   # Configuración de instalación
+├── pyproject.toml             # Configuración de empaquetado y del comando
 └── .gitignore                # Archivos ignorados por git
 ```
 

@@ -9,26 +9,27 @@ from .cleaner import eliminar_metadatos_forense
 
 def main():
     """Función principal del CLI"""
-    if len(sys.argv) < 3:
+    mostrar_ayuda = sys.argv[1:] in (["-h"], ["--help"])
+    if mostrar_ayuda or len(sys.argv) < 3:
         print("═" * 60)
         print("🔒 LIMPIADOR FORENSE DE METADATOS")
         print("═" * 60)
         print("\nUso:")
-        print("  python -m metadata_cleaner <carpeta_entrada> <carpeta_salida> [prefijo] [calidad]")
+        print("  metadata-cleaner <carpeta_entrada> <carpeta_salida> [prefijo] [calidad]")
         print("\nEjemplos:")
-        print("  python -m metadata_cleaner ./originales ./limpias")
-        print("  python -m metadata_cleaner ./fotos ./output foto 90")
+        print("  metadata-cleaner ./originales ./limpias")
+        print("  metadata-cleaner ./fotos ./output foto 90")
         print("\nParámetros:")
         print("  carpeta_entrada : Carpeta con imágenes originales")
         print("  carpeta_salida  : Carpeta para imágenes limpias")
         print("  prefijo         : Prefijo para nombres (default: 'clean')")
-        print("  calidad         : Calidad JPEG 1-100 (default: 95)")
+        print("  calidad         : Calidad JPEG/WebP 1-100 (default: 95)")
         print("\nFormatos soportados:")
         print("  • JPEG/JPG")
         print("  • PNG")
         print("  • WebP")
         print("═" * 60)
-        sys.exit(1)
+        return 0 if mostrar_ayuda else 1
 
     carpeta_entrada = sys.argv[1]
     carpeta_salida = sys.argv[2]
@@ -47,4 +48,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
