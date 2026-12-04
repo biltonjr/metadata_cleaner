@@ -97,6 +97,27 @@ fn version_flags_show_the_cargo_package_version() {
 }
 
 #[test]
+fn help_flags_show_examples_of_the_supported_modes() {
+    let work = tempfile::tempdir().unwrap();
+    for program in [METACLEAN, ALIAS] {
+        for flag in ["--help", "-h"] {
+            let output = run(program, work.path(), &[flag]);
+            assert!(output.status.success(), "{output:?}");
+            let help = String::from_utf8(output.stdout).unwrap();
+            for example in [
+                "metaclean --inspect foto.jpg",
+                "metaclean foto.jpg",
+                "metaclean foto.jpg salida.jpg -q 85",
+                "metaclean foto.jpg --in-place",
+                "metaclean ./originales ./limpias --quality 85",
+            ] {
+                assert!(help.lines().any(|line| line.trim() == example), "{help}");
+            }
+        }
+    }
+}
+
+#[test]
 fn help_and_argument_errors_have_distinct_exit_codes() {
     let work = tempfile::tempdir().unwrap();
     for (program, name) in [(METACLEAN, "metaclean"), (ALIAS, "metadata-cleaner")] {

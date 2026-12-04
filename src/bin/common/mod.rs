@@ -16,7 +16,14 @@ const DEFAULT_QUALITY: u8 = 95;
 #[command(
     name = "metaclean",
     version,
-    about = "Limpia metadatos de imágenes JPEG, PNG y WebP"
+    about = "Limpia metadatos de imágenes JPEG, PNG y WebP",
+    after_help = "\
+Ejemplos de uso
+  metaclean --inspect foto.jpg
+  metaclean foto.jpg
+  metaclean foto.jpg salida.jpg -q 85
+  metaclean foto.jpg --in-place
+  metaclean ./originales ./limpias --quality 85"
 )]
 struct Arguments {
     /// Imagen o carpeta con las imágenes originales.
