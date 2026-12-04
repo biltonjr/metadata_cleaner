@@ -26,6 +26,7 @@ Ejemplos de uso
   metaclean foto.jpg salida.jpg -q 85
   metaclean foto.jpg --in-place
   metaclean foto.jpg --lossless
+  metaclean ./fotos ./limpias --recursive
   metaclean ./originales ./limpias --quality 85"
 )]
 struct Arguments {
@@ -57,6 +58,9 @@ struct Arguments {
     /// convertir su perfil ICC, se recodifica y se avisa.
     #[arg(short = 'l', long, conflicts_with = "inspect")]
     lossless: bool,
+    /// Procesa también las subcarpetas y reproduce su estructura en la salida.
+    #[arg(short = 'r', long, conflicts_with_all = ["in_place", "inspect"])]
+    recursive: bool,
     /// Muestra las categorías de metadatos de un archivo sin modificarlo.
     #[arg(long, conflicts_with_all = ["output", "in_place", "quality"])]
     inspect: bool,
@@ -193,9 +197,13 @@ fn process_input(arguments: &Arguments, summary: &mut Summary) -> Result<(), Str
             output,
             arguments.prefix.as_deref().unwrap_or("clean"),
             options,
+            arguments.recursive,
             summary,
         )
     } else if metadata.is_file() {
+        if arguments.recursive {
+            argument_error("--recursive solo admite carpetas");
+        }
         if arguments.prefix.is_some() {
             argument_error("PREFIJO y CALIDAD posicionales solo se usan con carpetas");
         }
@@ -246,6 +254,7 @@ fn process_batch(
     output: &Path,
     prefix: &str,
     options: Options,
+    recursive: bool,
     summary: &mut Summary,
 ) -> Result<(), String> {
     let input = fs::canonicalize(input).map_err(|error| {
@@ -272,15 +281,39 @@ fn process_batch(
         return Err("Las carpetas de entrada y salida deben ser distintas".into());
     }
 
+    process_candidates(
+        &input,
+        &output,
+        Path::new(""),
+        prefix,
+        candidates,
+        options,
+        summary,
+    );
+    if recursive {
+        process_subdirectories(&input, &output, Path::new(""), prefix, options, summary);
+    }
+    Ok(())
+}
+
+/// Number the images of one folder and write them to the matching output folder.
+fn process_candidates(
+    input: &Path,
+    output: &Path,
+    relative: &Path,
+    prefix: &str,
+    candidates: Vec<Candidate>,
+    options: Options,
+    summary: &mut Summary,
+) {
     for (position, candidate) in candidates.into_iter().enumerate() {
         let number = position + 1;
         let name = format!("{prefix}{number:03}.{}", candidate.extension);
-        let source = input.join(&candidate.name);
         summary.record(
-            Path::new(&candidate.name),
-            Path::new(&name),
+            &relative.join(&candidate.name),
+            &relative.join(&name),
             process_image(
-                &source,
+                &input.join(&candidate.name),
                 &output.join(&name),
                 candidate.format,
                 options,
@@ -288,7 +321,78 @@ fn process_batch(
             ),
         );
     }
-    Ok(())
+}
+
+/// Visit the subfolders in name order. Symbolic links are skipped to avoid loops, and so is
+/// the output folder when it lives inside the input.
+fn process_subdirectories(
+    input: &Path,
+    output: &Path,
+    relative: &Path,
+    prefix: &str,
+    options: Options,
+    summary: &mut Summary,
+) {
+    let current = input.join(relative);
+    let mut names = Vec::new();
+    match fs::read_dir(&current) {
+        Ok(entries) => {
+            for entry in entries.flatten() {
+                if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                    names.push(entry.file_name());
+                }
+            }
+        }
+        Err(error) => {
+            summary.record(
+                relative,
+                relative,
+                Err(format!("No se pudo leer la carpeta: {error}")),
+            );
+            return;
+        }
+    }
+    names.sort_unstable();
+
+    for name in names {
+        let relative = relative.join(&name);
+        let source = input.join(&relative);
+        if fs::canonicalize(&source).is_ok_and(|path| path == output) {
+            continue;
+        }
+        let candidates = match list_candidates(&source) {
+            Ok(candidates) => candidates,
+            Err(error) => {
+                summary.record(
+                    &relative,
+                    &relative,
+                    Err(format!("No se pudo leer la carpeta: {error}")),
+                );
+                continue;
+            }
+        };
+        if !candidates.is_empty() {
+            let destination = output.join(&relative);
+            if let Err(error) = fs::create_dir_all(&destination) {
+                summary.record(
+                    &relative,
+                    &relative,
+                    Err(format!("No se pudo crear la carpeta: {error}")),
+                );
+                continue;
+            }
+            process_candidates(
+                &source,
+                &destination,
+                &relative,
+                prefix,
+                candidates,
+                options,
+                summary,
+            );
+        }
+        process_subdirectories(input, output, &relative, prefix, options, summary);
+    }
 }
 
 fn supported_extension(path: &Path) -> Option<(String, Format)> {

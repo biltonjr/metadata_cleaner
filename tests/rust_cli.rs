@@ -538,3 +538,35 @@ fn lossless_flag_keeps_the_image_data_and_falls_back_with_a_warning() {
     );
     assert_eq!(output.status.code(), Some(2), "{output:?}");
 }
+
+#[test]
+fn recursive_batch_mirrors_subfolders_and_skips_the_nested_output() {
+    let work = tempfile::tempdir().unwrap();
+    let input = work.path().join("fotos");
+    fs::create_dir_all(input.join("viaje/dia1")).unwrap();
+    fs::create_dir_all(input.join("vacia")).unwrap();
+    fs::write(input.join("a.png"), PNG).unwrap();
+    fs::write(input.join("viaje/b.webp"), WEBP).unwrap();
+    fs::write(input.join("viaje/dia1/c.png"), PNG).unwrap();
+    fs::write(input.join("viaje/dia1/d.png"), PNG).unwrap();
+
+    // Without --recursive only the top folder is processed.
+    let output = run(METACLEAN, work.path(), &["fotos", "plano"]);
+    assert_summary(&output, 0, 1, 0);
+
+    // The output folder lives inside the input and must not be read again.
+    let output = run(METACLEAN, work.path(), &["fotos", "fotos/limpias", "-r"]);
+    assert_summary(&output, 0, 4, 0);
+    let out = input.join("limpias");
+    assert_eq!(names(&out), ["clean001.png", "viaje"]);
+    assert_eq!(names(&out.join("viaje")), ["clean001.webp", "dia1"]);
+    assert_eq!(
+        names(&out.join("viaje/dia1")),
+        ["clean001.png", "clean002.png"]
+    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("viaje/dia1/c.png"), "{stdout}");
+
+    let single = run(METACLEAN, work.path(), &["fotos/a.png", "-r"]);
+    assert_eq!(single.status.code(), Some(2), "{single:?}");
+}
