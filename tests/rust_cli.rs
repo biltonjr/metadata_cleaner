@@ -570,3 +570,46 @@ fn recursive_batch_mirrors_subfolders_and_skips_the_nested_output() {
     let single = run(METACLEAN, work.path(), &["fotos/a.png", "-r"]);
     assert_eq!(single.status.code(), Some(2), "{single:?}");
 }
+
+#[test]
+fn dry_run_lists_the_plan_without_creating_or_reading_anything() {
+    let work = tempfile::tempdir().unwrap();
+    let input = work.path().join("fotos");
+    fs::create_dir_all(input.join("sub")).unwrap();
+    fs::write(input.join("a.png"), PNG).unwrap();
+    fs::write(input.join("sub/roto.jpg"), b"no es una imagen").unwrap();
+
+    let output = run(
+        METACLEAN,
+        work.path(),
+        &["fotos", "salida", "-r", "--dry-run"],
+    );
+    assert_summary(&output, 0, 2, 0);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        stdout.contains("a.png → clean001.png (simulación)"),
+        "{stdout}"
+    );
+    assert!(
+        stdout.contains("sub/roto.jpg → sub/clean001.jpg"),
+        "{stdout}"
+    );
+    assert!(!work.path().join("salida").exists());
+
+    // A real run would not overwrite, and the simulation says so.
+    fs::create_dir_all(work.path().join("salida")).unwrap();
+    fs::write(work.path().join("salida/clean001.png"), b"previo").unwrap();
+    let output = run(METACLEAN, work.path(), &["fotos", "salida", "-n"]);
+    assert_summary(&output, 1, 0, 1);
+    assert_eq!(
+        fs::read(work.path().join("salida/clean001.png")).unwrap(),
+        b"previo"
+    );
+
+    let output = run(METACLEAN, work.path(), &["fotos/a.png", "--dry-run"]);
+    assert_summary(&output, 0, 1, 0);
+    assert_eq!(names(&input), ["a.png", "sub"]);
+
+    let output = run(METACLEAN, work.path(), &["--inspect", "fotos/a.png", "-n"]);
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+}

@@ -27,6 +27,7 @@ Ejemplos de uso
   metaclean foto.jpg --in-place
   metaclean foto.jpg --lossless
   metaclean ./fotos ./limpias --recursive
+  metaclean ./fotos ./limpias -r --dry-run
   metaclean ./originales ./limpias --quality 85"
 )]
 struct Arguments {
@@ -61,6 +62,9 @@ struct Arguments {
     /// Procesa también las subcarpetas y reproduce su estructura en la salida.
     #[arg(short = 'r', long, conflicts_with_all = ["in_place", "inspect"])]
     recursive: bool,
+    /// Muestra qué se procesaría y con qué nombre, sin leer imágenes ni escribir archivos.
+    #[arg(short = 'n', long, conflicts_with = "inspect")]
+    dry_run: bool,
     /// Muestra las categorías de metadatos de un archivo sin modificarlo.
     #[arg(long, conflicts_with_all = ["output", "in_place", "quality"])]
     inspect: bool,
@@ -76,10 +80,12 @@ struct Candidate {
 struct Options {
     quality: u8,
     lossless: bool,
+    dry_run: bool,
 }
 
 #[derive(Default)]
 struct Summary {
+    dry_run: bool,
     processed: usize,
     failed: usize,
 }
@@ -88,7 +94,8 @@ impl Summary {
     fn record(&mut self, source: &Path, destination: &Path, result: Result<(), String>) {
         match result {
             Ok(()) => {
-                println!("{} → {}", source.display(), destination.display());
+                let note = if self.dry_run { " (simulación)" } else { "" };
+                println!("{} → {}{note}", source.display(), destination.display());
                 self.processed += 1;
             }
             Err(error) => {
@@ -110,10 +117,16 @@ pub fn run() -> ExitCode {
             }
         };
     }
-    let mut summary = Summary::default();
+    let mut summary = Summary {
+        dry_run: arguments.dry_run,
+        ..Summary::default()
+    };
     let result = process_input(&arguments, &mut summary);
     if let Err(error) = &result {
         eprintln!("Error: {error}");
+    }
+    if arguments.dry_run {
+        println!("Simulación: no se escribió ningún archivo");
     }
     println!(
         "Procesados: {} | Errores: {}",
@@ -183,6 +196,7 @@ fn process_input(arguments: &Arguments, summary: &mut Summary) -> Result<(), Str
             .or(arguments.batch_quality)
             .unwrap_or(DEFAULT_QUALITY),
         lossless: arguments.lossless,
+        dry_run: arguments.dry_run,
     };
 
     if metadata.is_dir() {
@@ -265,18 +279,25 @@ fn process_batch(
     })?;
     let candidates = list_candidates(&input)
         .map_err(|error| format!("No se pudo leer la carpeta '{}': {error}", input.display()))?;
-    fs::create_dir_all(output).map_err(|error| {
-        format!(
-            "No se pudo crear la carpeta '{}': {error}",
-            output.display()
-        )
-    })?;
-    let output = fs::canonicalize(output).map_err(|error| {
-        format!(
-            "No se pudo acceder a la carpeta '{}': {error}",
-            output.display()
-        )
-    })?;
+    if !options.dry_run {
+        fs::create_dir_all(output).map_err(|error| {
+            format!(
+                "No se pudo crear la carpeta '{}': {error}",
+                output.display()
+            )
+        })?;
+    }
+    let output = match fs::canonicalize(output) {
+        Ok(path) => path,
+        // A simulation does not create the folder, so it may not exist yet.
+        Err(_) if options.dry_run && !output.exists() => output.to_path_buf(),
+        Err(error) => {
+            return Err(format!(
+                "No se pudo acceder a la carpeta '{}': {error}",
+                output.display()
+            ));
+        }
+    };
     if input == output {
         return Err("Las carpetas de entrada y salida deben ser distintas".into());
     }
@@ -373,7 +394,7 @@ fn process_subdirectories(
         };
         if !candidates.is_empty() {
             let destination = output.join(&relative);
-            if let Err(error) = fs::create_dir_all(&destination) {
+            if let Err(error) = create_output_dir(&destination, options) {
                 summary.record(
                     &relative,
                     &relative,
@@ -392,6 +413,14 @@ fn process_subdirectories(
             );
         }
         process_subdirectories(input, output, &relative, prefix, options, summary);
+    }
+}
+
+fn create_output_dir(path: &Path, options: Options) -> io::Result<()> {
+    if options.dry_run {
+        Ok(())
+    } else {
+        fs::create_dir_all(path)
     }
 }
 
@@ -436,6 +465,14 @@ fn process_image(
     options: Options,
     in_place: bool,
 ) -> Result<(), String> {
+    if options.dry_run {
+        // Report the same collision a real run would hit, without touching any file.
+        return if !in_place && destination.symlink_metadata().is_ok() {
+            Err(format!("Ya existe '{}'", destination.display()))
+        } else {
+            Ok(())
+        };
+    }
     let original_metadata = if in_place {
         let metadata = fs::symlink_metadata(source)
             .map_err(|error| format!("No se pudo revisar el archivo original: {error}"))?;
