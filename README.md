@@ -59,6 +59,18 @@ El lote continúa si una imagen falla. Los archivos animados se omiten y cuentan
 
 Dos casos requieren tocar los píxeles: una orientación EXIF distinta de 1 y un perfil ICC, que se convierte a sRGB antes de borrarse. En esos archivos el CLI muestra un aviso y recodifica con el modo normal, usando `--quality`. Las animaciones siguen sin soporte.
 
+## Subcarpetas, simulación y JSON
+
+```bash
+./target/release/metaclean ./fotos ./limpias --recursive
+./target/release/metaclean ./fotos ./limpias -r --dry-run
+./target/release/metaclean ./fotos ./limpias --json
+```
+
+- `--recursive` (`-r`) procesa también las subcarpetas y reproduce su estructura en la salida. Cada carpeta numera sus imágenes por separado. No sigue enlaces simbólicos a carpetas, y omite la carpeta de salida si está dentro de la entrada.
+- `--dry-run` (`-n`) muestra qué se procesaría y con qué nombre, sin escribir archivos ni crear carpetas. No lee las imágenes, así que no detecta archivos dañados. Sí avisa si el destino ya existe.
+- `--json` imprime un objeto por línea con `source`, `destination`, `status` (`ok`, `dry-run` o `error`) y `error` si falla. La última línea es el resumen: `{"processed":2,"failed":0,"dry_run":false}`. Los errores por archivo van en el JSON y no en stderr.
+
 ## Calidad
 
 `-q` y `--quality` aceptan un entero de `1` a `100` para JPEG y WebP, tanto en archivos individuales como en lotes. El valor predeterminado es `95`. JPEG y WebP usan compresión con pérdida incluso a `100`. PNG usa compresión sin pérdida.
